@@ -41,9 +41,10 @@ pairs it would run — which is the number that matters — but for Alteryx it r
 `0 expression requests` and `Expected LLM calls: up to 0 expression batch(es)`. That is not
 Alteryx being free: the Alteryx extractor translates its own expressions inside itself rather
 than handing them to the service that prints that line. The honest signal is the extractor's
-own log line, `N Alteryx target(s) in M workflow(s), K expression(s)`, where `K` is the upper
-bound — only the expressions its function table fails on go to a model. Budget from `K` and the
-run's own log, not from the projection.
+own line, `N Alteryx target(s) in M workflow(s), K expression(s)`, where `K` is the upper
+bound — only the expressions its function table fails on go to a model. That line is logged at
+INFO, so it appears only with `-v`; the skills pass `-v` to every `etl-extract` run for that
+reason, and for the per-target composed/free-text lines, which are INFO too.
 
 ## Scope
 
@@ -61,7 +62,7 @@ dialect, and that is what gets translated.
 
 | Skill | Purpose |
 |---|---|
-| `/alteryx-etl-conversion:convert` | Workflows → generated pipelines end to end: inventory, dry run, extract, discovery, review queue, build, report |
+| `/alteryx-etl-conversion:convert` | Workflows → generated pipelines end to end: dry run (the inventory), extract, discovery, review queue, build, report |
 | `/alteryx-etl-conversion:status` | Progress across the conversion, and what to run next |
 
 Which Alteryx tools are modelled, why a target comes out composed or free-text, the write-mode
@@ -83,9 +84,9 @@ structure. Structure matters for macros: a call is resolved relative to its call
 only then by file name across the corpus, so a flattened export can make a macro ambiguous.
 
 The macros that ship with Alteryx rather than being authored in-house will not be in any
-export. `alteryx_corpus.py macros` names the ones that will fail to inline before you spend
-anything — each one keeps its target's spec free-text and leaves its tools described by kind
-only.
+export. One that feeds a target keeps that target's spec free-text and leaves its tools
+described by kind only; the spec's ambiguities name it (`unresolved_macro at tool N: …`), and
+copying it in and re-extracting is cheap, because expression translations are cached.
 
 ## Bundled scripts
 
@@ -95,23 +96,16 @@ is on PATH; standard library only, so they behave the same on Windows, macOS and
 
 | Command | Purpose |
 |---|---|
-| `alteryx_corpus.py count \| list [corpus-dir]` | Workflows, apps, macros, and the Output tools inside them |
-| `alteryx_corpus.py targets [corpus-dir] [--all]` | One row per Output: the table it writes, whether extraction keeps it, its write mode, and the load strategy that mode implies |
-| `alteryx_corpus.py find <target> [corpus-dir]` | Which workflow and tool write a given table or file |
-| `alteryx_corpus.py macros [corpus-dir]` | Every macro call, and whether it resolves inside the corpus |
 | `review_queue.py list \| show \| comment \| status --dir alteryx-out/discovery-out` | Every contract's human-review items collapsed into distinct questions, and one decision written across a whole group |
 | `review_queue.py items \| draft \| drafts \| accept \| discard` | The auto-resolve lane: proposals recorded beside a contract, promoted into it only by `accept` |
 
 `review_queue.py` is shared with toolkit-pipeline, informatica-etl-conversion and
-procedure-etl-conversion. `alteryx_corpus.py` exists because the dry run under-reports cost and
-because write modes decide every load strategy in the run — both are worth knowing before the
-first toolkit command, and both are offline. It reads the workflow XML the way the toolkit's own
-parser does, including the two details that are easy to get wrong: an Output's `File` value is
-`<location>|||<table>` and a driver prefix of two or more letters makes it a database (a
-one-letter prefix is a Windows drive, so it is a path), and a node's nested tools hang off the
-node as `ChildNodes` holding `Node` elements directly — so a disabled container three levels up
-still silences everything under it. Where the script and the extractor's log disagree, believe
-the log.
+procedure-etl-conversion.
+
+Everything the skills know about the corpus itself — which Outputs become specs, what was
+filtered, the expression count, which targets composed and why not, which macros didn't inline —
+comes from the toolkit's own output: the `-v` dry run, the `-v` extraction log, and the specs.
+This plugin deliberately carries no second reader of the workflow format.
 
 ## Prerequisites
 
@@ -133,8 +127,8 @@ the log.
 Orchestration is not converted. Extraction works inside a workflow, following the tools that
 feed each Output; it never follows one workflow running another, and Alteryx scheduling lives in
 the Gallery where nothing here can read it. Rebuilding the schedule is manual work, and with no
-migration plan there is no dependency order to rebuild it from either — `alteryx_corpus.py
-targets` listing which workflow writes which table is the closest thing to a map.
+migration plan there is no dependency order to rebuild it from either — the dry run's `workflow -> target` task
+list is the closest thing to a map.
 
 Analytic apps (`.yxwz`) are read like workflows. Their interface tools — the questions an app
 asks when it runs — answer questions rather than move rows, so they are recognised and skipped;

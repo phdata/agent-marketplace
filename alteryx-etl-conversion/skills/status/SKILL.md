@@ -1,16 +1,16 @@
 ---
 name: status
-description: Report Alteryx conversion progress from the artifacts on disk — workflows read, Output tools found, specs emitted, composed versus free-text targets, contracts approved, open review items and pending auto-resolve proposals, pipelines built — and name the next command to run. Use when the user asks how far along an Alteryx migration is, what is left, or what to do next.
+description: Report Alteryx conversion progress from the artifacts on disk — workflows read, targets extracted, composed versus free-text targets, contracts approved, open review items and pending auto-resolve proposals, pipelines built — and name the next command to run. Use when the user asks how far along an Alteryx migration is, what is left, or what to do next.
 ---
 
 # Status: where the Alteryx conversion stands
 
-Read-only. Nothing is tracked in a state file: progress is derived from the corpus and the
-artifacts each stage leaves behind, so it stays true even when the work happened in another
-session.
+Read-only. Nothing is tracked in a state file: progress is derived from the corpus, the logs the
+toolkit wrote, and the artifacts each stage leaves behind, so it stays true even when the work
+happened in another session.
 
 There is no migration plan to report against — the toolkit has no Alteryx analyzer, so no
-lineage and no waves exist for this platform. The denominator is the corpus itself.
+lineage and no waves exist for this platform. The denominator is the dry run's task list.
 
 ## Step 0 — preflight
 
@@ -27,32 +27,41 @@ into the session at startup. Use that path; if the hook didn't run, the script i
 Then establish which shape this is in:
 
 - **An `alteryx-out/` directory** — a conversion is under way; report from Step 1.
-- **A corpus but no `alteryx-out/`** — nothing converted yet. Report the inventory from Step 1's
-  first command alone and point at `/alteryx-etl-conversion:convert`.
+- **A corpus but no `alteryx-out/`** — nothing converted yet. Count the documents (Step 1's
+  first command) and point at `/alteryx-etl-conversion:convert`, whose dry run is the real
+  inventory.
 - **Neither** — point at `/alteryx-etl-conversion:convert`, and note it needs the workflows in
   `alteryx-workflows/` first: `.yxmd`/`.yxwz` documents plus the `.yxmc` macros they call, with
   any `.yxzp` package unzipped.
 
-## Step 1 — the corpus side
+## Step 1 — what the toolkit said about the corpus
 
 ```bash
-python3 <plugin>/scripts/alteryx_corpus.py count   alteryx-workflows
-python3 <plugin>/scripts/alteryx_corpus.py targets alteryx-workflows
-python3 <plugin>/scripts/alteryx_corpus.py macros  alteryx-workflows
+find alteryx-workflows -name '*.yxmd' -o -name '*.yxwz' | wc -l     # workflows and apps
+grep "^  - " alteryx-out/etl-extract-dryrun.log                    # the task list: workflow -> target
+grep "filtered out" alteryx-out/etl-extract-dryrun.log
 ```
 
-Invoke by path from this plugin's `scripts/` directory; Python 3 standard library only, so it
-behaves the same on Windows, macOS and Linux.
+The task list is the denominator: one line per (workflow, target) pair that becomes a spec. The
+filtered-out count is enabled Outputs that won't — mostly file outputs, which convert only with
+`--include-flat-files` or a matching `--include-target`. That is a decision, not pending work, so
+report it as such. Disabled Outputs aren't counted anywhere, correctly: they never run in Alteryx
+either.
 
-This gives the denominator: the enabled Outputs writing database tables are what extraction
-emits specs for. Three things are easy to misreport:
+The composed/free-text split and parse failures come from the extraction log, which is their
+only record; macro problems are in each affected spec's ambiguities:
 
-- **Outputs writing files** are skipped by default, not pending. They convert only with
-  `--include-flat-files` or a matching `--include-target`, and that is a decision, not a step.
-- **Disabled Outputs**, and Outputs inside a disabled container, never run in Alteryx either.
-  Count them as out of scope, not as untouched work.
-- **Macro calls that don't inline** are a quality limit on targets that *did* convert, not a
-  count of missing ones. Report them as a caveat beside the targets they affect.
+```bash
+grep -c "resolved as one statement" alteryx-out/etl-extract.log
+grep -c "stays a free-text spec"    alteryx-out/etl-extract.log
+grep -H "macro.* at tool"           alteryx-out/etl-specs/*.discovery.yaml
+grep -i "does not parse"            alteryx-out/etl-extract.log
+```
+
+The first two lines only exist when extraction ran with `-v`, as the convert skill does it. If
+both counts are zero but specs exist, extraction ran without `-v` and the split is unknown — say
+so rather than inferring it, and re-running Step 2 of convert with `-v` recovers it cheaply
+(translations are cached). If the log is gone entirely, the same applies.
 
 ## Step 2 — the artifact side
 
@@ -63,6 +72,9 @@ python3 <plugin>/scripts/review_queue.py drafts --dir alteryx-out/discovery-out
 ls alteryx-out/pipeline-out/*/build-report.txt 2>/dev/null | wc -l
 ```
 
+Invoke `review_queue.py` by path from this plugin's `scripts/` directory; Python 3 standard
+library only, so it behaves the same on Windows, macOS and Linux.
+
 `review_queue.py status` prints one row per contract — approved yes/no, open items, how many are
 commented, and how many the last resolve sweep refused — plus the approved count. For the
 distinct open questions rather than the per-contract view, `review_queue.py list`.
@@ -72,21 +84,10 @@ accepted yet**. These are not progress — the contracts are untouched until `ac
 report them as work waiting on a person, and flag any marked `STALE` (discovery re-ran
 underneath them, so they will never be promoted and those items need answering again).
 
-The composed/free-text split comes out of the extraction log, which is its only record:
-
-```bash
-grep -c "resolved as one statement" alteryx-out/etl-extract.log 2>/dev/null
-grep -c "stays a free-text spec"    alteryx-out/etl-extract.log 2>/dev/null
-grep -i "does not parse"            alteryx-out/etl-extract.log 2>/dev/null
-```
-
-If the log is gone, say the split is unknown rather than inferring it — the contracts don't
-record which way they came out in a form worth guessing from.
-
 ## Step 3 — report
 
-One table, one row per target (workflow → table), since there are no waves or groups to order
-by:
+One table, one row per task-list line (workflow → table), since there are no waves or groups to
+order by:
 
 | Workflow | Target table | Spec | Composed | Contract approved | Open items | Built | Next action |
 
@@ -96,14 +97,13 @@ Then, below it, only what applies:
 - **Free-text targets and why** — each log line carries its reason (an Output that updates by
   key, pre- or post-SQL, a tool whose configuration isn't modelled, a join by record position…).
   These converted; they just carried more review.
-- **Macro calls that didn't inline** — and which targets they left partly opaque.
+- **Macro calls that didn't inline** — and which targets they left partly opaque. Copying the
+  macro into the corpus and re-extracting fixes it.
 - **Unaccepted auto-resolve proposals** — how many, in which contracts, and how many are stale.
 - **NOT APPLIED review items** — comments the resolver refused, which need a different answer
   rather than the same one again.
 - **Judge failures** — builds that finished with failing verdicts, from `build-report.txt`, and
   any `EXECUTION: SKIPPED` on a dbt or pyspark build, which means nothing was actually run.
-- **Unknown write modes** — an Output whose mode the toolkit doesn't recognise fails the run;
-  from `alteryx_corpus.py count`.
 - **Unsequenced cutover** — nothing analyzed deployment order between these pipelines, and for
   Alteryx nothing can: there is no migration plan. Repeat it once pipelines are built, because
   it is the part most likely to be assumed done.

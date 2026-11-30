@@ -23,6 +23,17 @@ There is **one mode**: convert the corpus in a single pass. There is no Alteryx 
 lineage and no migration plan, so nothing sequences the cutover — say that out loud at the end
 rather than letting someone assume a plan exists.
 
+**Everything this skill knows about the corpus comes from the toolkit's own output.** Two
+habits make that output complete:
+
+- **Pass `-v` to every `etl-extract` run.** The console shows WARN and above by default. The
+  extractor reports its expression count, and whether each target composed and why not, at INFO
+  — so without `-v` those lines never reach the log you `tee`, and every `grep` below finds
+  nothing. `-v` raises only the toolkit's own logs to INFO; it adds a handful of lines, not a
+  flood.
+- **`tee` every run.** `etl-extract` writes no manifest. Its console is the only record of what
+  was skipped, what composed, and why.
+
 ## Step 0 — preflight and gates
 
 ```bash
@@ -48,7 +59,8 @@ into the session at startup. Use that path; if the hook didn't run, the script i
   Structure matters for macros: a call resolves relative to its caller first and only then by
   file name across the corpus, so flattening an export can make a macro ambiguous and stop it
   inlining. An Alteryx **package** (`.yxzp`) is a zip — unzip it; the extractor reads documents,
-  not packages.
+  not packages, and skips a `.yxzp` without a word. Gallery packages are the better source
+  anyway, because they bring the macros a workflow calls.
 - **Target platform**: Snowflake. Databricks is not refused by this extractor, but the only
   Alteryx translation module targets Snowflake, so against Databricks the formula and column-type
   translations fall through untranslated and the result is far worse than the clean failure you
@@ -73,7 +85,7 @@ into the session at startup. Use that path; if the hook didn't run, the script i
 - **Tooling environment**, if the answer to tooling is dbt or pyspark: `pipeline-build` (Step 6)
   executes the generated code and resolves the tool on the PATH of the shell running `toolkit`,
   so the virtualenv has to be **activated in that shell**. Check now, because tooling is locked
-  into every spec at Step 3 and changing it later means re-extracting:
+  into every spec at Step 2 and changing it later means re-extracting:
 
   ```bash
   which dbt                  # dbt: also needs a profiles.yml matching --dbt-profile
@@ -85,42 +97,17 @@ into the session at startup. Use that path; if the hook didn't run, the script i
 - **LLM access**: with no `llmClient` block in `toolkit.conf`, the toolkit falls back to Amazon
   Bedrock via the phData auth flow (works out of the box for phData consultants). Others
   configure a provider with `/toolkit-core:llm`.
-- **License**: `toolkit agent *` is license-gated; an authorization error means the user's token
-  doesn't include agent access — a licensing conversation, not a config bug.
+- **License**: `toolkit agent *` is license-gated, the dry run included; an authorization error
+  means the user's token doesn't include agent access — a licensing conversation, not a config
+  bug.
 - **Resume**: if `alteryx-out/` already exists, resume by skipping stages whose artifacts are
   present. Never delete it; a clean redo is the user's own `rm`.
 
-## Step 1 — inventory the corpus offline
+## Step 1 — dry run: the inventory
 
-Do this before any `toolkit` command. It costs nothing, and it answers the three questions that
-shape the run:
-
-```bash
-python3 <plugin>/scripts/alteryx_corpus.py count    alteryx-workflows
-python3 <plugin>/scripts/alteryx_corpus.py targets  alteryx-workflows
-python3 <plugin>/scripts/alteryx_corpus.py macros   alteryx-workflows
-```
-
-Bundled in this plugin's `scripts/` directory (two levels up from this skill's directory);
-invoke by path, since plugin scripts aren't on PATH. Python 3 standard library only.
-
-Show the user:
-
-1. **How many Outputs become specs.** Every enabled Output writing a database table does.
-   File-writing Outputs are skipped unless `--include-flat-files` or a matching
-   `--include-target` is passed. Note the difference from the other conversion plugins: the
-   staging- and audit-name heuristics **do not apply to Alteryx**, so a table called
-   `STG_ORDERS` is converted like any other, and `--include-staging` / `--include-audit` change
-   nothing here. If the corpus is full of staging tables, `--exclude-target` is the lever.
-2. **The write modes.** The mode on each Output decides its load strategy outright — that table
-   is in the runbook. An Output using a mode the toolkit doesn't recognise fails the run, and
-   `count` names those, so fix or exclude them now.
-3. **The macro calls that won't inline.** Each one keeps its target's spec free-text and leaves
-   its tools described by kind only. The usual cause is a macro that ships with Alteryx rather
-   than being authored in-house, so it was never in the export — ask for it to be copied in from
-   the Designer machine. Deciding to proceed without it is fine, as long as it's a decision.
-
-## Step 2 — dry run
+The dry run parses every document, inlines the macros and isolates each target's sub-graph,
+then reports what it would extract and stops. It calls no model and writes no specs, so it is
+the inventory of the corpus:
 
 ```bash
 mkdir -p alteryx-out
@@ -129,29 +116,56 @@ toolkit agent etl-extract alteryx-workflows \
     --etl-platform=alteryx \
     --source-dialect=<the dialect of the databases the workflows read> \
     --target-platform=snowflake \
-    --dry-run 2>&1 | tee alteryx-out/etl-extract-dryrun.log
+    --dry-run -v 2>&1 | tee alteryx-out/etl-extract-dryrun.log
 ```
 
-Show the user the task list verbatim — it names every (workflow, target) pair that would run,
-and it should agree with Step 1's `targets`. Where they disagree, believe the dry run and say
-so.
+Read three things out of it and show them to the user:
 
-**Be straight about the cost line.** For Alteryx it reports `0 expression requests` and
-`Expected LLM calls: up to 0 expression batch(es)`, and that is an artifact of where Alteryx
-translates its expressions — inside its own extractor, rather than handing them to the service
-that prints the line. Do not present it as "this run is free". The real signal is the
-extractor's own line in the same log:
+1. **The task list** — every (workflow, target) pair that will become a spec, printed as
+   `- <workflow> -> <target>` under `Tasks that would run:`. A workflow's name is its file name
+   without the extension, so each line names the document it came from.
+2. **What was left out.** The summary line reports `N filtered out by platform heuristics`. For
+   Alteryx that counts the *enabled* Outputs that won't become a spec: one writing a **file**
+   (kept only with `--include-flat-files`, or a matching `--include-target`), one an
+   `--exclude-target` matched, and one fed by nothing that runs. A **disabled** Output, or one
+   inside a disabled container, is not in that count or any other — the toolkit never treats it
+   as a target, which matches Alteryx, where it never runs. The count is all the toolkit reports;
+   if it is larger than the user expects, the usual cause is file outputs. Note the
+   difference from the other conversion plugins: the staging- and audit-name heuristics **do not
+   apply to Alteryx**, so a table called `STG_ORDERS` is converted like any other, and
+   `--include-staging` / `--include-audit` change nothing here. `--exclude-target <regex>` is the
+   lever for tables the user doesn't want.
+3. **The cost.** The summary line's LLM projection reads `0 expression requests` and `Expected
+   LLM calls: up to 0 expression batch(es)` for every Alteryx corpus, because the Alteryx
+   extractor translates expressions inside itself rather than handing them to the service that
+   prints that line. **Do not present it as "this run is free".** The real figure is the
+   extractor's own line, visible because of `-v`:
 
-```bash
-grep -i "Alteryx target(s)" alteryx-out/etl-extract-dryrun.log
-```
+   ```bash
+   grep "Alteryx target(s)" alteryx-out/etl-extract-dryrun.log
+   ```
 
-`N Alteryx target(s) in M workflow(s), K expression(s)` — `K` is the **upper bound** on model
-calls, because only the expressions the function table fails on go to a model, in batches cached
-on disk by content hash. Give the user `K` and the pair count, say that the true number is some
-fraction of `K` and is only known after the run, and get an explicit go-ahead.
+   `N Alteryx target(s) in M workflow(s), K expression(s)` — `K` is the **upper bound** on model
+   calls: only expressions the function table fails on go to a model, batched, and cached on disk
+   by content hash. Give the user `K`, say the true number is some fraction of it that is only
+   known after the run, and get an explicit go-ahead.
 
-## Step 3 — extract the specs
+Two things the dry run does **not** report, and where they turn up instead — say so now, so
+nobody is surprised at Step 2:
+
+- **Macros that won't inline.** The dry run inlines them but reports no failures. A problem
+  macro surfaces after extraction, in the ambiguities of each spec whose target it feeds — and
+  only those: a missing macro that feeds no Output affects nothing and is correctly never
+  mentioned. The usual cause is a macro that ships with Alteryx rather than being authored
+  in-house, so it was never in the export; batch and iterative macros are never inlined at all. Copying it in and
+  re-extracting is cheap: translations are cached, so a second run pays only for expressions it
+  hasn't seen.
+- **Write modes.** Each Output's write mode decides its load strategy (the table is in the
+  runbook), and it appears in each spec's `loadStrategy` after extraction. A mode the toolkit
+  doesn't recognise fails extraction with `Unknown Alteryx Output mode: <mode>` — exclude that
+  target, or fix the workflow, and run again.
+
+## Step 2 — extract the specs
 
 ```bash
 toolkit agent etl-extract alteryx-workflows \
@@ -159,38 +173,44 @@ toolkit agent etl-extract alteryx-workflows \
     --source-dialect=<d> --target-platform=snowflake \
     [--tool=SQL|DBT|PYSPARK] [--dbt-profile <name>] \
     [--include-flat-files] [--exclude-target '<regex>'] \
-    --output alteryx-out/etl-specs 2>&1 | tee alteryx-out/etl-extract.log
+    --output alteryx-out/etl-specs -v 2>&1 | tee alteryx-out/etl-extract.log
 ```
 
 `--tool=dbt` requires `--dbt-profile`; ask before running, and confirm the tooling environment
 from Step 0 is still the active one — the choice is written into every spec and carried through
 to the contracts.
 
-**The `tee` is load-bearing.** This command writes no manifest, and the log is the only record
-of three things you need:
+Read the log for three things, all of which exist nowhere else:
 
 ```bash
-grep -i "does not parse" alteryx-out/etl-extract.log          # documents skipped entirely
-grep -i "resolved as one statement" alteryx-out/etl-extract.log
-grep -i "stays a free-text spec" alteryx-out/etl-extract.log
+grep -i "does not parse"            alteryx-out/etl-extract.log   # documents skipped entirely
+grep "resolved as one statement"    alteryx-out/etl-extract.log   # composed targets
+grep "stays a free-text spec"       alteryx-out/etl-extract.log   # free-text targets, with why
+grep -H "macro.* at tool"           alteryx-out/etl-specs/*.discovery.yaml   # macro problems
 ```
+
+The last one reads the specs rather than the log, because each spec lists every macro finding
+for its own target (`unresolved_macro at tool 4: Cleanse.yxmc is not among the inputs`), while
+the log's free-text line names only the first three steps that didn't compose.
 
 The last two are the composed/free-text split, and each free-text line carries **why**. Four
 reasons produce it:
 
 - the Output **updates rows by key** (Update or Upsert) — one INSERT can't express that
 - the Output runs **pre- or post-SQL**, which a composed load doesn't carry
-- the composer **failed** on the sub-graph
+- the composer **failed** on the sub-graph — for example `DbFileInput (tool 1) has no schema`,
+  an Input saved without its field list
 - one or more **steps didn't compose**, and the line names the tool and the reason ("its
-  configuration is not modelled", "it joins by record position", "it reads the files or tables a
-  field lists", …)
+  configuration is not modelled", "it calls macro X, which was not inlined", "it joins by record
+  position", …)
 
 Report the split to the user, because it predicts the review effort: composed targets arrive
 with their transformation settled, free-text ones arrive as questions. A corpus that comes out
 mostly free-text usually has one fixable cause — an uninlined macro, or a tool type the
-extractor doesn't model — and it's worth naming that before pressing on.
+extractor doesn't model — and it's worth naming that before pressing on. If it's a missing macro,
+copy it in and re-run this step.
 
-Then **review the specs with the user**, one per target table: the inferred `loadStrategy` and
+Then **review the specs with the user**, one per target table: the `loadStrategy` and
 `materialization` (derived from the Output's write mode, deterministically — no guessing), any
 low-confidence column derivations, and the `Ambiguities / human review` section. Each spec keeps
 the original Alteryx expression beside its translation, which is what to read when a derivation
@@ -200,7 +220,7 @@ Two things to note once, not repeatedly: a workflow saved without its output sch
 target whose columns are unknown (the DDL says so), and workflow orchestration is not in these
 specs at all.
 
-## Step 4 — discovery
+## Step 3 — discovery
 
 Discovery resolves each spec against real data in the target warehouse and emits a data
 contract. One output subdirectory per spec — it always writes `<output-dir>/data-contract.json`,
@@ -221,11 +241,14 @@ failed assertions and low-confidence mappings that read like problems with the w
 contract looks inexplicably bad, check whether its sources actually arrived before spending
 review time on it.
 
-## Step 5 — the review queue
+## Step 4 — the review queue
 
 ```bash
 python3 <plugin>/scripts/review_queue.py list --dir alteryx-out/discovery-out
 ```
+
+Bundled in this plugin's `scripts/` directory (two levels up from this skill's directory);
+invoke by path, since plugin scripts aren't on PATH. Python 3 standard library only.
 
 It collapses every contract's `humanReviewItems` into one numbered list of distinct questions,
 biggest group first, bucketing by tag plus the shape of the description — so the same question
@@ -238,7 +261,7 @@ Also read each `discovery-report.txt` for the targets the user cares most about:
 `ITEMS REQUIRING YOUR REVIEW` section states each item in prose, and CRITICAL warnings don't
 appear in the queue at all.
 
-### Step 5a — offer auto-resolve
+### Step 4a — offer auto-resolve
 
 Most of these questions are already answered in the workflow the spec came from — and discovery
 never read it. So before working the list by hand, **ask**:
@@ -254,10 +277,17 @@ distinct questions or more). Never start them unasked.
 If the user says yes: one agent per contract **with open items**, at most about six in flight.
 Each agent's brief names the contract, its open items verbatim from
 `review_queue.py items --json --contract <name> --dir alteryx-out/discovery-out`, the spec path,
-and **the workflow file the spec came from** — the spec stem is
-`<workflow>__<target>.discovery.yaml`, so `alteryx_corpus.py find <target>` gives the document,
-and `alteryx_corpus.py macros` says which of its macros are inlined (an uninlined one is a
-limit on what the agent can see, and it should say so rather than guess).
+and **the workflow file the spec came from**. The spec stem is `<workflow>__<target>`, and a
+workflow's name is its file name, so the document is `<workflow>.yxmd` or `<workflow>.yxwz`
+somewhere under `alteryx-workflows/`:
+
+```bash
+find alteryx-workflows -name '<workflow>.yxmd' -o -name '<workflow>.yxwz'
+```
+
+The agent reads the macros the workflow calls from its `EngineSettings Macro="…"` attributes. The
+spec's ambiguities say which of those did not inline — a limit on what the agent can see, and it
+should say so rather than guess.
 
 Each agent writes proposals only:
 
@@ -288,7 +318,7 @@ in flight**: it writes across contracts an agent is drafting against.
 The full mechanics, including what each agent's brief must contain, are in
 `references/auto-resolve.md` in the **toolkit-pipeline** plugin (installed as a dependency).
 
-### Step 5b — decide, by hand or over the proposals
+### Step 4b — decide, by hand or over the proposals
 
 Work the list in order, biggest group first:
 
@@ -313,7 +343,7 @@ no opinion on uncommented — they stay queued rather than guessed at. Consisten
 resolver applies items asking for the same change, but leaves an item open when its amendments
 contradict how an earlier item changed the same mapping or join.
 
-### Step 5c — sweep, re-queue, repeat
+### Step 4c — sweep, re-queue, repeat
 
 ```bash
 for f in alteryx-out/etl-specs/*.discovery.yaml; do
@@ -328,18 +358,18 @@ The positional datasource and spec are required by the CLI but ignored on the re
 resolver applies each comment, drops resolved items, and sets `approvedByHuman: true` when none
 remain. Contracts without comments pass through unchanged, so sweeping them all is safe.
 
-Repeat 5b–5c until every contract is approved
+Repeat 4b–4c until every contract is approved
 (`review_queue.py status --dir alteryx-out/discovery-out` gives the per-contract view). Each
 commented item is all-or-nothing: one the resolver refused comes back flagged `NOT APPLIED` with
 its reason, and the next comment has to address that reason rather than restate the decision.
 Target tooling, platform and columns are structurally locked — a comment can't change the target
-schema, so a genuinely wrong target means going back to Step 3, not commenting harder.
+schema, so a genuinely wrong target means going back to Step 2, not commenting harder.
 
 Note for a re-run: a sweep rewrites `humanReviewItems`, which renumbers them. Proposals written
 against the old numbering are marked `STALE` and never promoted, so re-run the agents for those
 rather than hand-editing anything.
 
-## Step 6 — build
+## Step 5 — build
 
 ```bash
 for d in alteryx-out/discovery-out/*/; do
@@ -354,7 +384,7 @@ done
 ```
 
 The approval guard is the loop's, not a matter of remembering: anything it skips goes back
-through Step 5. `--force-unresolved` overrides it only with the user's explicit OK, and produces
+through Step 4. `--force-unresolved` overrides it only with the user's explicit OK, and produces
 code embedding unreviewed guesses. Read every `build-report.txt` — judge failures and exhausted
 retries go into the report, not glossed over. For dbt and pyspark runs, check each report's
 `EXECUTION` section too: `SKIPPED` means the tool wasn't on PATH and nothing was executed, so fix
@@ -363,19 +393,18 @@ the environment and rebuild rather than recording the work as converted.
 For reading the generated output, the `--max-retries` / `--llm-effort` knobs, and the optional
 apply / seed / test follow-ups, use `/toolkit-pipeline:build` — the mechanics are identical.
 
-## Step 7 — conversion report
+## Step 6 — conversion report
 
-Write `alteryx-out/conversion-report.md` for the user: workflows and apps read, documents that
-didn't parse, Outputs found and how many became specs, file and disabled Outputs skipped, macro
-calls that didn't inline, the **composed/free-text split with the reasons**, contracts approved,
-how many items the agents proposed versus how many a person accepted (if auto-resolve ran),
-pipelines built, and judge failures.
+Write `alteryx-out/conversion-report.md` for the user: the task list and the filtered-out count
+from the dry run, documents that didn't parse, the **composed/free-text split with the reasons**,
+macros that didn't inline, contracts approved, how many items the agents proposed versus how
+many a person accepted (if auto-resolve ran), pipelines built, and judge failures.
 
 Finish with the two things nobody else will say: deployment order across these pipelines was
 never analyzed, because there is no Alteryx migration plan — so someone has to sequence the
-cutover by hand, and `alteryx_corpus.py targets` listing which workflow writes which table is
-the closest thing to a map. And Alteryx scheduling lives in the Gallery, which nothing here
-reads, so the schedule is rebuilt by hand too.
+cutover by hand, and the dry run's `workflow -> target` task list is the closest thing to a map.
+And Alteryx scheduling lives in the Gallery, which nothing here reads, so the schedule is rebuilt
+by hand too.
 
 Command reference for `etl-extract`, `discovery` and `pipeline-build`: `docs/toolkit/agent.adoc`,
 written into the project by `toolkit init`. Its etl-extract "Supported Platforms" table does not
@@ -387,7 +416,10 @@ Then `/alteryx-etl-conversion:status` for the whole picture.
 ## Guardrails
 
 - **Never present the dry run's LLM projection as the cost.** It reads zero for Alteryx by
-  construction. Quote the expression count and say the real number is a fraction of it.
+  construction. Quote the expression count from the `-v` line and say the real number is a
+  fraction of it.
+- **Never drop `-v`** from an `etl-extract` run. Without it the expression count and the
+  composed/free-text reasons are not in the log, and the report has nothing to say.
 - **Don't claim a migration plan.** There is no Alteryx assessment path; if the user wants waves
   and dependency order, that honestly doesn't exist for this platform today.
 - **Don't let a free-text target pass as a converted one.** The split is in the log and belongs

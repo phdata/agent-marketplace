@@ -27,9 +27,10 @@ alteryx-out/
   conversion-report.md
 ```
 
-Spec and contract names are `<workflow>__<target>` — the workflow's name, not its filename, and
-the target table without its schema. That is how you get from a contract back to the document it
-came from, and `alteryx_corpus.py find <target>` closes the gap when the two differ.
+Spec and contract names are `<workflow>__<target>` — the workflow's file name without its
+extension, and the target table without its schema. That is how you get from a contract back to
+the document it came from: `<workflow>.yxmd` or `<workflow>.yxwz`, somewhere under
+`alteryx-workflows/`.
 
 ## What becomes a spec
 
@@ -111,8 +112,9 @@ The Output's `FormatSpecificOptions/OutputOption` alone determines the load, det
 | `Update*`, `Upsert*` | `INCREMENTAL_MERGE` | `MERGE` | `incremental` | `merge` |
 | blank (a format without the option) | `FULL_REFRESH` | `CTAS` | `table` | `overwrite` |
 
-A mode outside those buckets **fails the run** with "Unknown Alteryx Output mode". Catch it
-before extracting with `alteryx_corpus.py count`, which names any it doesn't recognise.
+A mode outside those buckets **fails extraction** with "Unknown Alteryx Output mode". The dry
+run doesn't catch it — modes are read when a target's spec is built — so it shows up at the
+real run: exclude that target with `--exclude-target`, or fix the workflow, and run again.
 
 Note the interaction worth flagging to a user: an `Update`/`Upsert` Output gets the right load
 strategy *and* is the one shape that can never compose, so merge targets always arrive as
@@ -133,8 +135,18 @@ A macro call on a disabled tool is left alone. Recursion is guarded, so a macro 
 doesn't hang the run.
 
 `.yxmc` files are read **only where a workflow calls one** — a macro sitting in the corpus that
-nothing calls produces no specs, which is correct, not a miss. `alteryx_corpus.py macros` reports
-the resolution for every call before you spend anything.
+nothing calls produces no specs, which is correct, not a miss.
+
+A macro that can't be inlined is reported in the ambiguities of each spec whose target it feeds,
+as `<kind> at tool <id>: <detail>`. The kinds are `unresolved_macro` (not in the corpus),
+`ambiguous_macro`, `non_standard_macro` (batch and iterative macros are never inlined),
+`recursive_macro`, `unparseable_macro`, `unresolved_macro_anchor` and
+`macro_actions_not_applied`. A macro that feeds no Output is never mentioned, because it
+affects nothing. The dry run inlines but does not report these:
+
+```bash
+grep -H "macro.* at tool" alteryx-out/etl-specs/*.discovery.yaml
+```
 
 ## Analytic apps
 
@@ -197,7 +209,7 @@ hash. A fatal one is carried as its original text at low confidence with no mode
 The dry run cannot tell you that number. For Alteryx it prints `0 expression requests` and
 `Expected LLM calls: up to 0 expression batch(es)`, because the Alteryx extractor translates its
 own expressions internally rather than handing them to the service that prints the line. Use the
-extractor's own log line instead — `N Alteryx target(s) in M workflow(s), K expression(s)` —
-where `K` is the upper bound, and the real figure is whatever fraction of `K` the function table
+extractor's own line instead — `N Alteryx target(s) in M workflow(s), K expression(s)`, logged
+at INFO and so visible only with `-v` — where `K` is the upper bound, and the real figure is whatever fraction of `K` the function table
 couldn't handle. Discovery and pipeline-build costs are unchanged from any other platform: one
 discovery run per spec, plus the build's judge retries.
