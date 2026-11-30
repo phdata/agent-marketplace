@@ -54,11 +54,13 @@ the Bash tool.
 | `infa_plan.py snapshot <ds>` | Path to the newest migration-plan snapshot |
 | `infa_plan.py summary <ds>` | The plan's summary block (wave/group/table counts) |
 | `review_queue.py list \| show \| comment \| status --dir <wave>/discovery-out` | The wave's human-review items collapsed into distinct questions, and one decision written across a whole group |
+| `review_queue.py items \| draft \| drafts \| accept \| discard` | The auto-resolve lane: proposals recorded beside a contract by agents reading the mapping XML, promoted into it only by `accept` |
 
 Run them with whichever Python 3 is on PATH — `python3` on macOS and Linux, `python` or `py` on
 Windows. **Standard library only: no jq, no grep, no packages**, so the skills behave the same on
-every platform. `review_queue.py` is shared with toolkit-pipeline, whose `discover` skill runs
-the same review loop for a plain dataspec run.
+every platform. `review_queue.py` is shared with toolkit-pipeline, procedure-etl-conversion and
+alteryx-etl-conversion; toolkit-pipeline's `discover` skill runs the same review loop for a
+plain dataspec run.
 
 The `infa_*` scripts exist because both patterns are subtle and fail silently when retyped. The
 mapping regex must require whitespace after `<MAPPING` (or `<MAPPINGVARIABLE` matches), tolerate

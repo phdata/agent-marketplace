@@ -21,7 +21,8 @@ narrows it.
 The four kinds a plan can contain, and who converts them:
 
     SCRIPT_FILE         an imported script file - a stored procedure, a BTEQ script, a job.
-                        Convertible for SQL Server and Oracle via procedure-etl-conversion.
+                        Convertible for SQL Server, Oracle and Redshift via
+                        procedure-etl-conversion.
     INFORMATICA_MAPPING a mapping from an ETL import. Convertible via
                         informatica-etl-conversion.
     SSIS_PACKAGE        an SSIS package from an ETL import or catalog DDL collection.
@@ -170,7 +171,7 @@ def cmd_kinds(args):
             totals[kind] += tally[kind]
 
     convertible = {
-        "SCRIPT_FILE": "procedure-etl-conversion (SQL Server / Oracle procedures)",
+        "SCRIPT_FILE": "procedure-etl-conversion (SQL Server / Oracle / Redshift procedures)",
         "INFORMATICA_MAPPING": "informatica-etl-conversion",
         "SSIS_PACKAGE": "no converter - assessable only",
         "QUERY_PATTERN": "no converter - assessable only",

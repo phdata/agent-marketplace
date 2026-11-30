@@ -1,7 +1,7 @@
 # procedure-etl-conversion
 
-Convert SQL Server (T-SQL) and Oracle (PL/SQL) stored-procedure ETL into Snowflake pipelines with
-the [phData Toolkit](https://toolkit.phdata.io/docs) CLI.
+Convert SQL Server (T-SQL), Oracle (PL/SQL) and Amazon Redshift (PL/pgSQL) stored-procedure ETL
+into Snowflake pipelines with the [phData Toolkit](https://toolkit.phdata.io/docs) CLI.
 
 Unlike the Informatica path, **extraction here is deterministic**: `agent etl-extract
 --etl-platform=procedure` parses each procedure body, walks its `IF`s and loops to find the
@@ -33,10 +33,13 @@ Both limits are enforced by the toolkit, not preferences:
 
 | | Supported | Not supported |
 |---|---|---|
-| Source dialect | **mssql** (T-SQL), **oracle** (PL/SQL) | anything else — HANA, Postgres, Netezza, Redshift, BigQuery … and **Teradata**, including BTEQ, which the toolkit can collect, lineage-extract, plan and `sql translate`, but cannot extract through this path |
+| Source dialect | **mssql** (T-SQL), **oracle** (PL/SQL), **redshift** (Amazon Redshift PL/pgSQL) | anything else — HANA, Postgres, Netezza, BigQuery … and **Teradata**, including BTEQ, which the toolkit can collect, lineage-extract, plan and `sql translate`, but cannot extract through this path |
 | Target platform | **Snowflake** | **Databricks**, which the Informatica path does support |
 
 A run with any other dialect or target is refused outright, so establish both before starting.
+Note that **Redshift is supported and Postgres is not**, although Redshift's procedure language is
+PL/pgSQL — the extractor reads Redshift's dialect specifically. Each dialect's conventions (how
+scripts are split, what counts as a staging table, what is skipped) are in the runbook.
 
 ## Skills
 
@@ -61,6 +64,18 @@ toolkit collect remote <legacy-ds> --types PROCEDURE -o procedures/
 Without database access, `.sql` scripts from a DBA work identically; only the plan is
 unavailable. `toolkit collect script` imports them as query history if lineage is wanted later.
 
+**Amazon Redshift** takes either route, with two Redshift-specific details:
+
+- **Live collection needs the Redshift JDBC driver**, which does not ship with the toolkit (only
+  Snowflake's does). `/toolkit-core:connect` configures the datasource and names the jar
+  (`redshift-jdbc42-2.3.0.jar`, into the project's `lib/`); then `collect remote <ds> --types
+  PROCEDURE` works — the toolkit collects TABLE, VIEW and PROCEDURE from Redshift, not FUNCTION.
+- **Scripts need no driver at all.** `collect script` never connects, so a stub datasource whose
+  URL is never dialed is enough to set the dialect, and the docs list Redshift for script import
+  with procedure bodies kept whole inside their `$$` quotes. Use the `jdbc:redshift:` scheme —
+  `jdbc:redshift://localhost:5439/DB` — **not** `jdbc:postgresql:`, even though Redshift speaks
+  the Postgres wire protocol: the scheme is the dialect, and `postgres` is not a procedure dialect.
+
 ## Bundled scripts
 
 [scripts/](scripts/) is invoked by path from the plugin directory — plugin scripts are not on
@@ -71,8 +86,10 @@ on PATH; standard library only, so they behave the same on Windows, macOS and Li
 |---|---|
 | `proc_plan.py groups \| processes \| wave-id \| snapshot \| summary <ds>` | The stored procedures in a `migration plan` snapshot — it counts only `SCRIPT_FILE` processes, and prints their script paths |
 | `review_queue.py list \| show \| comment \| status --dir procedure-out/discovery-out` | Every contract's human-review items collapsed into distinct questions, and one decision written across a whole group |
+| `review_queue.py items \| draft \| drafts \| accept \| discard` | The auto-resolve lane: proposals recorded beside a contract by agents reading the procedure body, promoted into it only by `accept` |
 
-`review_queue.py` is shared with toolkit-pipeline and informatica-etl-conversion.
+`review_queue.py` is shared with toolkit-pipeline, informatica-etl-conversion and
+alteryx-etl-conversion.
 `proc_plan.py` is the procedure counterpart of the Informatica plugins' `infa_plan.py`: a stored
 procedure appears in a plan as a `SCRIPT_FILE` process whose id *is* its script path, where an
 Informatica mapping appears as `INFORMATICA_MAPPING` with an `informatica/<folder>/<mapping>` id.
@@ -95,8 +112,8 @@ Informatica mapping appears as `INFORMATICA_MAPPING` with an `informatica/<folde
 ## Scope notes
 
 Assessment — `collect remote` → `ds lineage` → `migration plan` — is
-[sql-migration-assessment](../sql-migration-assessment/), which covers it for SQL Server, Oracle
-and the rest; this plugin reads the plan it produces off disk. A procedure appears there as a
+[sql-migration-assessment](../sql-migration-assessment/), which covers it for SQL Server, Oracle,
+Redshift and the rest; this plugin reads the plan it produces off disk. A procedure appears there as a
 `SCRIPT_FILE` process, and `plan.py kinds <ds>` tells you how many of them an estate has before
 you convert any. Orchestration between procedures is never captured: extraction follows
 loads within a procedure body, never across an `EXEC`/`CALL`, so a procedure that only calls

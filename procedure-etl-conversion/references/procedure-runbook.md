@@ -13,19 +13,21 @@ toolkit's docs and can drift silently; that one is worth re-reading from
 
 | | Supported | Not supported |
 |---|---|---|
-| Source dialect | `mssql` (T-SQL), `oracle` (PL/SQL) | everything else `--source-dialect` accepts for other platforms — teradata, hana, postgres, netezza, redshift, bigquery, … (Teradata is a special case: see below) |
+| Source dialect | `mssql` (T-SQL), `oracle` (PL/SQL), `redshift` (Amazon Redshift PL/pgSQL) | everything else `--source-dialect` accepts for other platforms — teradata, hana, postgres, netezza, bigquery, … (Teradata is a special case: see below) |
 | Target platform | `SNOWFLAKE` | `DATABRICKS`, which the Informatica path *does* support |
 
 The refusals read:
 
 ```
-Procedure extraction reads stored procedures; the source dialect must be mssql or oracle (got teradata).
+Procedure extraction reads stored procedures; the source dialect must be mssql or oracle or redshift (got teradata).
 Procedure extraction currently supports only the Snowflake target platform (got databricks).
 ```
 
 So "we also have Teradata procedures" or "we're landing on Databricks" is a conversation to have
 before starting, not a flag to find. There is no partial path: the extractor parses the
-procedure body with a dialect-specific grammar, and the two it has are T-SQL and PL/SQL.
+procedure body with a dialect-specific grammar, and the three it has are T-SQL, Oracle PL/SQL and
+Redshift PL/pgSQL. (Redshift was added after this plugin first shipped — the earlier "mssql or
+oracle" refusal is what anyone on an older toolkit build will still see.)
 
 ## How deterministic it actually is
 
@@ -47,6 +49,42 @@ and offline.
 | `etl-extract` with loop classification | one call per unextractable loop | yes |
 | `agent discovery` | yes — source proposal, joins, assertions (spec parsing is skipped) | yes |
 | `agent pipeline-build` | yes | yes |
+
+## Per-dialect conventions
+
+`--source-dialect` decides how a script is split into units and what the walker treats as staging,
+so the same procedure logic extracts differently per dialect. From the toolkit's
+`docs/toolkit/agent.adoc` (Stored Procedures), verified 2026-11-30:
+
+| `--source-dialect` | Conventions |
+|---|---|
+| `mssql` | Scripts are split into batches on `GO`. `#temp` tables and table variables are staging. |
+| `oracle` | Each PL/SQL unit is its own batch. Each routine of a package body becomes its own spec, named `SCHEMA.PACKAGE.ROUTINE`. |
+| `redshift` | Procedure bodies may be quoted with `$$` or a named tag such as `$body$`. Tables the procedure creates with `CREATE TEMP TABLE`, a temporary `CREATE TABLE ... AS`, or a `#name` are staging. `COPY`, `UNLOAD`, `VACUUM` and `ANALYZE` are skipped. |
+
+Redshift has the most translation edges worth telling a user about before they read the specs:
+
+- **`GETDATE()` and `SYSDATE` become Snowflake's `SYSDATE()`**, which is UTC, as Redshift's clock
+  is.
+- **Divisions are flagged for review**, because Redshift divides two integers as integers and
+  Snowflake does not: `5 / 2` is `2` on Redshift and `2.5` on Snowflake. The translator can't see
+  operand types, so it keeps and flags every division unless an operand is visibly not an integer
+  (a decimal literal, a cast). Its suggested fix is to wrap the division in `TRUNC()` where both
+  operands really are integers. Expect these on any load that computes ratios or averages by hand,
+  and settle them as one group: the answer depends on the column types, not the procedure.
+- **A load using something with no Snowflake equivalent is skipped**, not approximated: `SIMILAR
+  TO`, `SUPER` navigation, `AT TIME ZONE`, or a function such as `QUOTE_LITERAL`. The warning names
+  the construct, and the load needs hand-converting.
+- **`COPY` and `UNLOAD` are file movement**, and skipping them is right for a dataspec — but a
+  procedure whose real job is `COPY` from S3 into a table yields no load for that table. Rebuild
+  that ingestion on the Snowflake side (a stage plus `COPY INTO`) rather than expecting a spec.
+- **Redshift is not Postgres here.** `--source-dialect=postgres` is refused even though Redshift
+  procedures are PL/pgSQL; and a datasource whose URL uses `jdbc:postgresql:` against Redshift
+  is typed as Postgres, because the URL scheme is the dialect. Use the `jdbc:redshift:` scheme.
+
+Across every dialect: dynamic SQL (`EXEC`/`EXECUTE`, `EXECUTE IMMEDIATE`) is not read, so loads it
+runs are not extracted; and a load whose translation reports an error is skipped with a warning
+naming the error, rather than written with SQL that could behave differently on Snowflake.
 
 ## Directory layout
 
@@ -161,7 +199,7 @@ toolkit, just not by this conversion path:
 | `collect script` import | **yes** — the docs say "Supported for imported script files, including BTEQ scripts" |
 | `ds lineage` → `migration plan` | **yes** — BTEQ scripts land as `SCRIPT_FILE` processes, the same kind as stored procedures, so `proc_plan.py` lists them |
 | `sql translate` (Teradata → Snowflake SQL) | **yes** — a supported source dialect |
-| `etl-extract --etl-platform=procedure` | **no** — refused outright; the extractor's grammars are T-SQL and PL/SQL |
+| `etl-extract --etl-platform=procedure` | **no** — refused outright; the extractor's grammars are T-SQL, PL/SQL and Redshift PL/pgSQL |
 
 So a Teradata estate can be collected, lineage-extracted, planned, scored and had its SQL
 translated — what it cannot get is the deterministic procedure-to-dataspec extraction and the
@@ -180,7 +218,7 @@ plan built from BTEQ is worth:
 ## What this plugin deliberately does not do
 
 - **Assessment.** That is `sql-migration-assessment` — `collect remote` → `ds lineage` →
-  `migration plan`, for SQL Server, Oracle, Teradata and the rest. This plugin reads the plan it
+  `migration plan`, for SQL Server, Oracle, Redshift, Teradata and the rest. This plugin reads the plan it
   writes off disk if it is there, and converts without one otherwise.
 - **Teradata BTEQ**, per the section above — assessable and translatable, not convertible here.
 - **SSIS packages.** `collect remote --types SSIS` sweeps them from MSDB/SSISDB on SQL Server and

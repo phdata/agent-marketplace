@@ -1,6 +1,6 @@
 ---
 name: connect
-description: Add or verify a JDBC connection and datasource in toolkit.conf for any supported type — Snowflake, SQL Server, Oracle, Postgres, MySQL, Hive, Databricks, Athena — including JDBC driver installation for non-bundled types and verification via a scoped ds scan. Use when configuring data sources, fixing connection errors, or when toolkit_check.py reports no datasource.
+description: Add or verify a JDBC connection and datasource in toolkit.conf for any supported type — Snowflake, SQL Server, Oracle, Postgres, Amazon Redshift, MySQL, Hive, Databricks, Athena — including JDBC driver installation for non-bundled types and verification via a scoped ds scan. Use when configuring data sources, fixing connection errors, or when toolkit_check.py reports no datasource.
 ---
 
 # Connect a datasource
@@ -25,7 +25,7 @@ in this skill from the conf's directory (or export `TOOLKIT_PROJECT_HOME`).
 
 Ask for whatever isn't already known:
 
-1. **Type**: snowflake, sqlserver, oracle, postgres, mysql, hive, databricks, athena.
+1. **Type**: snowflake, sqlserver, oracle, postgres, redshift, mysql, hive, databricks, athena.
 2. **Name**: one name, used for both the connection and the datasource (e.g. `prod_sf`).
 3. **Endpoint**: host/account, port, database (type-specific — the example file shows exactly
    what's needed).
@@ -41,6 +41,13 @@ Ask for whatever isn't already known:
 ## Step 2 — write the config
 
 Read the matching example, `examples/<type>.conf`, in this skill's directory.
+
+**The JDBC URL's scheme is the datasource's type, and so its SQL dialect.** The toolkit reads the
+word after `jdbc:` and nothing else, which matters most for **Redshift**: it speaks the Postgres
+wire protocol, so a `jdbc:postgresql://` URL is a tempting shortcut — but the toolkit then treats
+the datasource as Postgres everywhere — `collect script` refuses it ("not supported for datasource type
+'postgresql'"), and stored-procedure conversion refuses the `postgres` dialect. Always
+`jdbc:redshift://`, as `examples/redshift.conf` has it.
 
 **Authoritative syntax reference**: `docs/toolkit/data-source.adoc` in the toolkit project
 (written by `toolkit init`) — the *Data Source Configuration* section for the config block, and
@@ -88,8 +95,13 @@ nothing more.
 The Snowflake driver ships with the toolkit. For every other type, the vendor JDBC jar
 must be in the project's `lib/` directory (create it if needed). The example file's header names
 the jar (e.g. `mssql-jdbc-13.2.0.jre11.jar`, `postgresql-42.7.x.jar`,
-`athena-jdbc-3.x-with-dependencies.jar`). Download links are on each vendor's site; the user may
-also already have one — check `ls lib/` first.
+`redshift-jdbc42-2.3.0.jar`, `athena-jdbc-3.x-with-dependencies.jar`). Download links are on each
+vendor's site; the user may also already have one — check `ls lib/` first.
+
+**Redshift** has one more: the driver jar is enough for password auth, but IAM auth
+(`jdbc:redshift:iam://…`) calls into the AWS SDK v2 for credentials, and the driver doesn't
+package the SDK — those jars have to be in `lib/` too. Start with password auth unless the user
+needs IAM; it's the route the toolkit's own tests use.
 
 ## Step 4 — verify
 

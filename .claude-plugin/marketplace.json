@@ -1,6 +1,6 @@
 {
   "name": "phdata",
-  "description": "phData's catalog of coding-agent extensions: plugins packaging phData Toolkit CLI workflows (setup, datasource connection, pipeline generation, synthetic data, Informatica migration) as skills, preflight scripts, and hooks.",
+  "description": "phData's catalog of coding-agent extensions: plugins packaging phData Toolkit CLI workflows (setup, datasource connection, pipeline generation, synthetic data, and migration from Informatica, stored procedures and Alteryx) as skills, preflight scripts, and hooks.",
   "owner": { "name": "phData", "url": "https://github.com/phdata" },
   "plugins": [
     {
@@ -11,7 +11,7 @@
     {
       "name": "toolkit-pipeline",
       "source": "./toolkit-pipeline",
-      "description": "Dataspec-driven pipeline generation via toolkit agent discovery and pipeline-build: SQL, dbt, or PySpark transforms plus tests and a datagen spec"
+      "description": "Dataspec-driven pipeline generation via toolkit agent discovery and pipeline-build: SQL, dbt, or PySpark transforms plus tests and a datagen spec, with a grouped human-review queue agents can pre-answer from the original ETL source"
     },
     {
       "name": "toolkit-datagen",
@@ -31,12 +31,17 @@
     {
       "name": "informatica-etl-conversion",
       "source": "./informatica-etl-conversion",
-      "description": "Convert Informatica PowerCenter mappings into Snowflake or Databricks pipelines via agent etl-extract, discovery with a grouped human-review queue, and pipeline-build — one migration-plan group at a time, or a small corpus in a single pass"
+      "description": "Convert Informatica PowerCenter mappings into Snowflake or Databricks pipelines via agent etl-extract, discovery with a grouped human-review queue that agents can pre-answer from the original mapping XML, and pipeline-build — one migration-plan group at a time, or a small corpus in a single pass"
     },
     {
       "name": "procedure-etl-conversion",
       "source": "./procedure-etl-conversion",
-      "description": "Convert SQL Server (T-SQL) and Oracle (PL/SQL) stored-procedure ETL into Snowflake pipelines via agent etl-extract --etl-platform=procedure (deterministic, no LLM), discovery with a grouped human-review queue, and pipeline-build"
+      "description": "Convert SQL Server (T-SQL), Oracle (PL/SQL) and Amazon Redshift (PL/pgSQL) stored-procedure ETL into Snowflake pipelines via agent etl-extract --etl-platform=procedure (deterministic, no LLM), discovery with a grouped human-review queue that agents can pre-answer from the procedure body, and pipeline-build"
+    },
+    {
+      "name": "alteryx-etl-conversion",
+      "source": "./alteryx-etl-conversion",
+      "description": "Convert Alteryx Designer workflows (.yxmd) and analytic apps (.yxwz) into Snowflake pipelines via agent etl-extract --etl-platform=alteryx, which inlines .yxmc macros and walks back from each Output tool, then discovery with a grouped human-review queue that agents can pre-answer from the workflow, and pipeline-build. One pass over the corpus: there is no Alteryx assessment or migration plan"
     }
   ]
 }

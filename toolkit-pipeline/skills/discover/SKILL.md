@@ -1,6 +1,6 @@
 ---
 name: discover
-description: Run toolkit agent discovery to resolve a dataspec against a live datasource into a reviewable data contract, then work the human-review queue — all contracts' items collapsed into one distinct list so a repeated question is answered once and applied everywhere — until every contract is approved. Use when the user has (or needs) a dataspec and wants source-to-target mappings, or mentions data contracts, discovery, humanReviewItems, or resolving review items.
+description: Run toolkit agent discovery to resolve a dataspec against a live datasource into a reviewable data contract, then work the human-review queue — all contracts' items collapsed into one distinct list so a repeated question is answered once and applied everywhere — until every contract is approved — optionally having agents read the original ETL source and propose answers first, for a person to accept. Use when the user has (or needs) a dataspec and wants source-to-target mappings, or mentions data contracts, discovery, humanReviewItems, auto-resolving or resolving review items.
 ---
 
 # Discover: dataspec → approved data contract
@@ -113,6 +113,53 @@ tag spread. That ratio is the whole point ("31 items, but really 9 decisions").
 | `[LOAD STRATEGY]` | An incremental load with no change-detection method chosen (watermark, cdc_column, hash_diff, key_match, key_not_exists) |
 | `[SPEC AMBIGUITY]` | An ambiguity carried from the dataspec — a question about intent, not about the warehouse |
 | `[PROCEDURAL LOOP]` | The source load was row-by-row; build it set-based and ignore the translated loop |
+
+## Step 3a — offer auto-resolve, when there is source to read
+
+Most of these questions are answered somewhere discovery never looked: the ETL source the spec
+was extracted from. If this run has one — a mapping, a procedure, a workflow — offer to have
+agents read it and propose answers before working the list by hand:
+
+> 31 review items across 9 distinct questions. I can work through them with you one at a time,
+> or start one agent per contract to read the original source each spec came from and propose an
+> answer for every open item — you'd review the proposals before any of them is applied.
+> Which do you want?
+
+**Skip the offer when there is no input code.** A dataspec authored interactively in Step 1 is
+the only source of its own questions, so agents would have nothing to read and would guess.
+That is the common case for this plugin; the conversion plugins
+(`informatica-etl-conversion`, `procedure-etl-conversion`, `alteryx-etl-conversion`) are where
+this pays. Skip it too for a queue under roughly five distinct questions, where asking the user
+directly is faster. Never start the agents unasked.
+
+If the user says yes, the shape is: one agent per contract with open items (at most about six in
+flight), each briefed with that contract's items from
+`review_queue.py items --json --contract <name>`, the spec path, and the absolute path of the
+original source. Each agent writes **proposals only**:
+
+```bash
+python3 <plugin>/scripts/review_queue.py draft --contract <name> --item <n> \
+    "<the answer>" --source "<where it came from>"
+```
+
+and is told, in the brief: never edit `data-contract.json` or any source file, never run
+`toolkit`, never set `approvedByHuman`, always cite the source, and leave an item alone when the
+source doesn't answer it. Then review and promote:
+
+```bash
+python3 <plugin>/scripts/review_queue.py drafts     # read these before accepting anything
+python3 <plugin>/scripts/review_queue.py accept     # writes them into the contracts' comments
+python3 <plugin>/scripts/review_queue.py discard    # throws a bad batch away instead
+```
+
+Proposals live in `discovery-out/<name>/review-drafts.json` and are invisible to the toolkit:
+`--resolve` reads only the `comment` fields that `accept` writes. `accept` re-checks each item's
+description first, so a proposal written against a queue that discovery has since renumbered is
+marked `STALE` and never promoted. **Don't broadcast a group decision with `comment` while
+agents are in flight** — it writes across contracts they're drafting against.
+
+The full procedure, including what each agent's brief must contain and which tags are worth
+handing to an agent at all, is in [references/auto-resolve.md](../../references/auto-resolve.md).
 
 ## Step 4 — decide, one group at a time
 

@@ -14,19 +14,28 @@ so engineering repos don't each carry their own `.claude/skills/`.
 | [sql-migration-assessment](sql-migration-assessment/) | Assess a SQL database estate before migrating it: collect object DDL, script files (including Teradata BTEQ), or live query history; extract lineage; then cut dependency-ordered scored migration waves with `migration plan`. SQL Server, Oracle, Teradata, Snowflake, Databricks and more. Offline-capable; no LLM or agent license. |
 | [informatica-assessment](informatica-assessment/) | Assess an Informatica PowerCenter estate: export completeness, `collect etl`, `ds lineage`, and `migration plan` into dependency-ordered scored waves with an inventory. Offline-capable; no LLM or agent license. |
 | [informatica-etl-conversion](informatica-etl-conversion/) | Convert Informatica PowerCenter mappings into Snowflake or Databricks pipelines: `agent etl-extract` behind a dry-run cost gate, discovery with a grouped human-review queue, and pipeline-build — one migration-plan group at a time, or a small corpus in a single pass. |
-| [procedure-etl-conversion](procedure-etl-conversion/) | Convert SQL Server (T-SQL) and Oracle (PL/SQL) stored-procedure ETL into Snowflake pipelines: `agent etl-extract --etl-platform=procedure` parses and dialect-translates each procedure **deterministically, with no LLM**, then discovery with a grouped review queue and pipeline-build. Snowflake target only. |
+| [procedure-etl-conversion](procedure-etl-conversion/) | Convert SQL Server (T-SQL), Oracle (PL/SQL) and Amazon Redshift (PL/pgSQL) stored-procedure ETL into Snowflake pipelines: `agent etl-extract --etl-platform=procedure` parses and dialect-translates each procedure **deterministically, with no LLM**, then discovery with a grouped review queue and pipeline-build. Snowflake target only. |
+| [alteryx-etl-conversion](alteryx-etl-conversion/) | Convert Alteryx Designer workflows (`.yxmd`) and analytic apps (`.yxwz`) into Snowflake pipelines: `agent etl-extract --etl-platform=alteryx` inlines the `.yxmc` macros and walks back from each Output tool, then discovery with a grouped review queue and pipeline-build. One pass over the corpus — there is no Alteryx assessment or migration plan. |
 
 The plugins split along the line where the cost does. **Assessment** —
 `sql-migration-assessment` for databases and SQL scripts, `informatica-assessment` for a
 PowerCenter XML corpus — is free, needs no LLM, and often needs no database access either.
-**Conversion** — `informatica-etl-conversion`, `procedure-etl-conversion` — is license-gated and
-spends tokens. Each side installs and runs without the other: a conversion plugin reads a plan
-off disk when there is one, and converts everything in one pass when there isn't.
+**Conversion** — `informatica-etl-conversion`, `procedure-etl-conversion`,
+`alteryx-etl-conversion` — is license-gated and spends tokens. Each side installs and runs
+without the other: a conversion plugin reads a plan off disk when there is one, and converts
+everything in one pass when there isn't.
 
 What converts, and what only assesses, is worth knowing before starting: a `migration plan` holds
 stored procedures and scripts, Informatica mappings, SSIS packages and bare query patterns, and
-only the first two have a converter today — procedures for SQL Server and Oracle only. Teradata,
-including BTEQ, is fully assessable and not convertible by any current plugin.
+only the first two have a converter today — procedures for SQL Server, Oracle and Redshift only.
+Teradata, including BTEQ, is fully assessable and not convertible by any current plugin. Alteryx
+is the reverse: convertible, but with no assessment path at all — the toolkit's analyzer doesn't
+read it, so an Alteryx estate gets no lineage and no plan, and its cutover order stays manual.
+
+Every conversion plugin's review queue can be **auto-resolved**: on request, one agent per
+data contract reads the original mapping, procedure or workflow and proposes an answer to each
+open review item. Proposals sit beside the contract until a person accepts them, so nothing an
+agent writes reaches `--resolve` unreviewed.
 
 ## Install — Claude Code
 
@@ -41,13 +50,14 @@ Inside Claude Code:
 /plugin install informatica-assessment@phdata
 /plugin install informatica-etl-conversion@phdata
 /plugin install procedure-etl-conversion@phdata
+/plugin install alteryx-etl-conversion@phdata
 ```
 
 Dependencies install automatically from this marketplace: `toolkit-pipeline`,
 `toolkit-datagen`, `sql-migration-assessment` and `informatica-assessment` each pull in
 `toolkit-core`, and
-`informatica-etl-conversion` and `procedure-etl-conversion` each pull in `toolkit-core` and
-`toolkit-pipeline`.
+`informatica-etl-conversion`, `procedure-etl-conversion` and `alteryx-etl-conversion` each pull in
+`toolkit-core` and `toolkit-pipeline`.
 
 For team/repo-wide auto-install, check a `.claude/settings.json` into the consuming repo —
 see [docs/team-setup.md](docs/team-setup.md).
@@ -65,6 +75,7 @@ cortex plugin install github:phdata/agent-marketplace/sql-migration-assessment
 cortex plugin install github:phdata/agent-marketplace/informatica-assessment
 cortex plugin install github:phdata/agent-marketplace/informatica-etl-conversion
 cortex plugin install github:phdata/agent-marketplace/procedure-etl-conversion
+cortex plugin install github:phdata/agent-marketplace/alteryx-etl-conversion
 ```
 
 Notes:
@@ -72,8 +83,8 @@ Notes:
 - Append `@<branch>` to pin a branch (e.g. `github:phdata/agent-marketplace/toolkit-core@feature/initial_plugin`
   while testing pre-release changes); the subdirectory path goes *before* the `@`.
 - Cortex does not auto-install dependencies — install `toolkit-core` explicitly alongside any
-  other plugin, plus `toolkit-pipeline` for `informatica-etl-conversion` and
-  `procedure-etl-conversion`.
+  other plugin, plus `toolkit-pipeline` for `informatica-etl-conversion`,
+  `procedure-etl-conversion` and `alteryx-etl-conversion`.
 - `cortex plugin update` re-fetches from the pinned source; `cortex plugin list` shows what's
   installed and enabled.
 - Teams can also ship these via a Snowflake connection profile — see
