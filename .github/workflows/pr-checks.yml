@@ -58,10 +58,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Plugin scripts must run on Windows too (cp1252 consoles, `python` not `python3`).
-        os: [ubuntu-latest, windows-latest]
-        # Oldest supported, and current.
-        python: ["3.9", "3.x"]
+        # Plugin scripts must run on Windows too (cp1252 consoles, `python` not `python3`), under
+        # the oldest supported Python and the current one. The oldest leg pins ubuntu-24.04:
+        # actions/python-versions builds nothing below 3.10 for Ubuntu 26.04, which is what
+        # ubuntu-latest resolves to now, so 3.9 there fails in setup-python before any test runs.
+        include:
+          - { os: ubuntu-24.04, python: "3.9" }
+          - { os: windows-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.x" }
+          - { os: windows-latest, python: "3.x" }
     steps:
       - uses: actions/checkout@v7
         with:
