@@ -1,0 +1,1138 @@
+{
+ "source_datasource": "legacy",
+ "tables": [
+  {
+   "database": null,
+   "schema": null,
+   "name": "customers",
+   "type": "TABLE",
+   "comment": null,
+   "columns": [
+    {
+     "name": "customer_id",
+     "ordinalPosition": 1,
+     "comment": null,
+     "type": {
+      "name": "INTEGER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "NUMBER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "NUMBER",
+     "dataType": "NUMBER",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": true,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 20000
+       },
+       {
+        "name": "max",
+        "value": 20000
+       },
+       {
+        "name": "min",
+        "value": 1
+       },
+       {
+        "name": "negative_count",
+        "value": 0
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       },
+       {
+        "name": "zero_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         4000,
+         4000,
+         4000,
+         4000,
+         4000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20
+        ]
+       }
+      ]
+     },
+     "safeName": "customer_id"
+    },
+    {
+     "name": "name",
+     "ordinalPosition": 2,
+     "comment": null,
+     "type": {
+      "name": "VARCHAR",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "TEXT",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "TEXT",
+     "dataType": "TEXT",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 20000
+       },
+       {
+        "name": "empty_count",
+        "value": 0
+       },
+       {
+        "name": "max",
+        "value": "cust9999"
+       },
+       {
+        "name": "max_length",
+        "value": 9
+       },
+       {
+        "name": "min",
+        "value": "cust1"
+       },
+       {
+        "name": "min_length",
+        "value": 5
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         4000,
+         4000,
+         4000,
+         4000,
+         4000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "cust1",
+         "cust10",
+         "cust100",
+         "cust1000",
+         "cust10000",
+         "cust10001",
+         "cust10002",
+         "cust10003",
+         "cust10004",
+         "cust10005",
+         "cust10006",
+         "cust10007",
+         "cust10008",
+         "cust10009",
+         "cust1001",
+         "cust10010",
+         "cust10011",
+         "cust10012",
+         "cust10013",
+         "cust10014"
+        ]
+       }
+      ]
+     },
+     "safeName": "name"
+    },
+    {
+     "name": "region",
+     "ordinalPosition": 3,
+     "comment": null,
+     "type": {
+      "name": "VARCHAR",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "TEXT",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "TEXT",
+     "dataType": "TEXT",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 3
+       },
+       {
+        "name": "empty_count",
+        "value": 0
+       },
+       {
+        "name": "max",
+        "value": "NA"
+       },
+       {
+        "name": "max_length",
+        "value": 4
+       },
+       {
+        "name": "min",
+        "value": "APAC"
+       },
+       {
+        "name": "min_length",
+        "value": 2
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         4000,
+         4000,
+         4000,
+         4000,
+         4000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "NA",
+         "APAC",
+         "EU"
+        ]
+       }
+      ]
+     },
+     "safeName": "region"
+    },
+    {
+     "name": "created_at",
+     "ordinalPosition": 4,
+     "comment": null,
+     "type": {
+      "name": "DATETIME",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "TIMESTAMP_TZ",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "TIMESTAMP_TZ",
+     "dataType": "TIMESTAMP_TZ",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 1001
+       },
+       {
+        "name": "iceberg_distinct_days",
+        "value": 1001
+       },
+       {
+        "name": "iceberg_rows_last_365d",
+        "value": 0
+       },
+       {
+        "name": "max",
+        "value": "2025-09-27 00:00:00"
+       },
+       {
+        "name": "min",
+        "value": "2023-01-01 00:00:00"
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         4000,
+         4000,
+         4000,
+         4000,
+         4000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "2024-07-09 00:00:00",
+         "2023-02-08 00:00:00",
+         "2023-06-15 00:00:00",
+         "2023-07-26 00:00:00",
+         "2024-10-13 00:00:00",
+         "2025-07-09 00:00:00",
+         "2023-04-04 00:00:00",
+         "2023-07-05 00:00:00",
+         "2023-06-09 00:00:00",
+         "2023-02-01 00:00:00",
+         "2023-02-12 00:00:00",
+         "2023-07-07 00:00:00",
+         "2024-02-14 00:00:00",
+         "2024-02-28 00:00:00",
+         "2024-08-24 00:00:00",
+         "2024-12-18 00:00:00",
+         "2025-08-12 00:00:00",
+         "2023-05-30 00:00:00",
+         "2023-11-04 00:00:00",
+         "2023-11-28 00:00:00"
+        ]
+       }
+      ]
+     },
+     "safeName": "created_at"
+    }
+   ],
+   "profile": {
+    "gauges": [
+     {
+      "name": "row_count",
+      "value": 20000
+     }
+    ],
+    "histograms": []
+   },
+   "createdAt": null,
+   "lastAltered": null,
+   "lastAlteredBy": null,
+   "readOnly": null,
+   "properties": {},
+   "messages": [],
+   "constraints": [
+    {
+     "type": "PRIMARY_KEY",
+     "name": "UNKNOWN",
+     "columns": [
+      "customer_id"
+     ]
+    }
+   ],
+   "qualifiedName": "customers",
+   "identityColumn": {
+    "name": "customer_id",
+    "ordinalPosition": 1,
+    "comment": null,
+    "type": {
+     "name": "INTEGER",
+     "precision": 0,
+     "scale": 0,
+     "length": 0
+    },
+    "mappedType": {
+     "name": "NUMBER",
+     "precision": 0,
+     "scale": 0,
+     "length": 0
+    },
+    "dataTypeName": "NUMBER",
+    "dataType": "NUMBER",
+    "defaultValue": null,
+    "nullable": true,
+    "identity": false,
+    "primaryKey": true,
+    "partitionKey": false,
+    "profile": {
+     "gauges": [
+      {
+       "name": "distinct_count",
+       "value": 20000
+      },
+      {
+       "name": "max",
+       "value": 20000
+      },
+      {
+       "name": "min",
+       "value": 1
+      },
+      {
+       "name": "negative_count",
+       "value": 0
+      },
+      {
+       "name": "null_count",
+       "value": 0
+      },
+      {
+       "name": "zero_count",
+       "value": 0
+      }
+     ],
+     "histograms": [
+      {
+       "name": "distribution (sqlite)",
+       "value": [
+        4000,
+        4000,
+        4000,
+        4000,
+        4000
+       ]
+      },
+      {
+       "name": "top_values",
+       "value": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+       ]
+      }
+     ]
+    }
+   },
+   "safeName": "customers",
+   "safeSchema": null,
+   "safeDatabase": null,
+   "safeQualifiedName": "customers"
+  },
+  {
+   "database": null,
+   "schema": null,
+   "name": "orders",
+   "type": "TABLE",
+   "comment": null,
+   "columns": [
+    {
+     "name": "order_id",
+     "ordinalPosition": 1,
+     "comment": null,
+     "type": {
+      "name": "INTEGER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "NUMBER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "NUMBER",
+     "dataType": "NUMBER",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": true,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 600000
+       },
+       {
+        "name": "max",
+        "value": 600000
+       },
+       {
+        "name": "min",
+        "value": 1
+       },
+       {
+        "name": "negative_count",
+        "value": 0
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       },
+       {
+        "name": "zero_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         7,
+         8,
+         9,
+         10,
+         11,
+         12,
+         13,
+         14,
+         15,
+         16,
+         17,
+         18,
+         19,
+         20
+        ]
+       }
+      ]
+     },
+     "safeName": "order_id"
+    },
+    {
+     "name": "customer_id",
+     "ordinalPosition": 2,
+     "comment": null,
+     "type": {
+      "name": "INTEGER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "NUMBER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "NUMBER",
+     "dataType": "NUMBER",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 20000
+       },
+       {
+        "name": "max",
+        "value": 20000
+       },
+       {
+        "name": "min",
+        "value": 1
+       },
+       {
+        "name": "negative_count",
+        "value": 0
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       },
+       {
+        "name": "zero_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         13030,
+         5380,
+         5694,
+         7814,
+         8151,
+         8732,
+         19772,
+         3772,
+         6607,
+         11901,
+         14474,
+         16549,
+         17542,
+         18405,
+         19586,
+         59,
+         1329,
+         5849,
+         6608,
+         9405
+        ]
+       }
+      ]
+     },
+     "safeName": "customer_id"
+    },
+    {
+     "name": "status",
+     "ordinalPosition": 3,
+     "comment": null,
+     "type": {
+      "name": "VARCHAR",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "TEXT",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "TEXT",
+     "dataType": "TEXT",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 4
+       },
+       {
+        "name": "empty_count",
+        "value": 0
+       },
+       {
+        "name": "max",
+        "value": "shipped"
+       },
+       {
+        "name": "max_length",
+        "value": 8
+       },
+       {
+        "name": "min",
+        "value": "closed"
+       },
+       {
+        "name": "min_length",
+        "value": 4
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "closed",
+         "shipped",
+         "open",
+         "returned"
+        ]
+       }
+      ]
+     },
+     "safeName": "status"
+    },
+    {
+     "name": "amount",
+     "ordinalPosition": 4,
+     "comment": null,
+     "type": {
+      "name": "DECIMAL",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "NUMBER",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "NUMBER",
+     "dataType": "NUMBER",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 89408
+       },
+       {
+        "name": "max",
+        "value": 900
+       },
+       {
+        "name": "min",
+        "value": 5
+       },
+       {
+        "name": "negative_count",
+        "value": 0
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       },
+       {
+        "name": "zero_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         735.63,
+         467.41,
+         689.53,
+         820.22,
+         73.65,
+         116.57,
+         295.73,
+         326.76,
+         339.35,
+         355.71,
+         414.58,
+         476.99,
+         579.04,
+         743.81,
+         777.42,
+         9.16,
+         25.17,
+         30.06,
+         32.69,
+         37.03
+        ]
+       }
+      ]
+     },
+     "safeName": "amount"
+    },
+    {
+     "name": "order_ts",
+     "ordinalPosition": 5,
+     "comment": null,
+     "type": {
+      "name": "DATETIME",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "TIMESTAMP_TZ",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "TIMESTAMP_TZ",
+     "dataType": "TIMESTAMP_TZ",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 598479
+       },
+       {
+        "name": "iceberg_distinct_days",
+        "value": 1424
+       },
+       {
+        "name": "iceberg_rows_last_365d",
+        "value": 151508
+       },
+       {
+        "name": "max",
+        "value": "2026-11-24 11:55:39"
+       },
+       {
+        "name": "min",
+        "value": "2023-01-01 00:01:47"
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "2025-05-03 09:48:19",
+         "2023-01-02 07:46:48",
+         "2023-01-02 15:48:14",
+         "2023-01-05 02:28:32",
+         "2023-01-05 09:09:30",
+         "2023-01-05 18:13:57",
+         "2023-01-07 17:54:47",
+         "2023-01-11 09:55:09",
+         "2023-01-13 15:35:26",
+         "2023-01-13 22:44:13",
+         "2023-01-16 05:09:47",
+         "2023-01-17 09:00:14",
+         "2023-01-17 09:17:31",
+         "2023-01-19 08:04:24",
+         "2023-01-19 13:40:54",
+         "2023-01-20 06:16:26",
+         "2023-01-20 09:20:20",
+         "2023-01-21 16:37:05",
+         "2023-01-22 22:05:48",
+         "2023-01-23 22:52:19"
+        ]
+       }
+      ]
+     },
+     "safeName": "order_ts"
+    },
+    {
+     "name": "load_date",
+     "ordinalPosition": 6,
+     "comment": null,
+     "type": {
+      "name": "DATE",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "mappedType": {
+      "name": "DATE",
+      "precision": 0,
+      "scale": 0,
+      "length": 0
+     },
+     "dataTypeName": "DATE",
+     "dataType": "DATE",
+     "defaultValue": null,
+     "nullable": true,
+     "identity": false,
+     "primaryKey": false,
+     "partitionKey": false,
+     "profile": {
+      "gauges": [
+       {
+        "name": "distinct_count",
+        "value": 1424
+       },
+       {
+        "name": "iceberg_distinct_days",
+        "value": 1424
+       },
+       {
+        "name": "iceberg_rows_last_365d",
+        "value": 151508
+       },
+       {
+        "name": "max",
+        "value": "2026-11-24"
+       },
+       {
+        "name": "min",
+        "value": "2023-01-01"
+       },
+       {
+        "name": "null_count",
+        "value": 0
+       }
+      ],
+      "histograms": [
+       {
+        "name": "distribution (sqlite)",
+        "value": [
+         120000,
+         120000,
+         120000,
+         120000,
+         120000
+        ]
+       },
+       {
+        "name": "top_values",
+        "value": [
+         "2023-04-21",
+         "2023-08-04",
+         "2026-08-14",
+         "2026-08-26",
+         "2024-03-16",
+         "2025-01-20",
+         "2025-10-13",
+         "2025-03-25",
+         "2025-09-04",
+         "2023-11-15",
+         "2025-09-19",
+         "2025-10-24",
+         "2026-09-14",
+         "2023-12-17",
+         "2024-03-10",
+         "2025-01-08",
+         "2025-05-31",
+         "2026-03-15",
+         "2023-05-04",
+         "2024-01-17"
+        ]
+       }
+      ]
+     },
+     "safeName": "load_date"
+    }
+   ],
+   "profile": {
+    "gauges": [
+     {
+      "name": "row_count",
+      "value": 600000
+     }
+    ],
+    "histograms": []
+   },
+   "createdAt": null,
+   "lastAltered": null,
+   "lastAlteredBy": null,
+   "readOnly": null,
+   "properties": {},
+   "messages": [],
+   "constraints": [
+    {
+     "type": "PRIMARY_KEY",
+     "name": "UNKNOWN",
+     "columns": [
+      "order_id"
+     ]
+    }
+   ],
+   "qualifiedName": "orders",
+   "identityColumn": {
+    "name": "order_id",
+    "ordinalPosition": 1,
+    "comment": null,
+    "type": {
+     "name": "INTEGER",
+     "precision": 0,
+     "scale": 0,
+     "length": 0
+    },
+    "mappedType": {
+     "name": "NUMBER",
+     "precision": 0,
+     "scale": 0,
+     "length": 0
+    },
+    "dataTypeName": "NUMBER",
+    "dataType": "NUMBER",
+    "defaultValue": null,
+    "nullable": true,
+    "identity": false,
+    "primaryKey": true,
+    "partitionKey": false,
+    "profile": {
+     "gauges": [
+      {
+       "name": "distinct_count",
+       "value": 600000
+      },
+      {
+       "name": "max",
+       "value": 600000
+      },
+      {
+       "name": "min",
+       "value": 1
+      },
+      {
+       "name": "negative_count",
+       "value": 0
+      },
+      {
+       "name": "null_count",
+       "value": 0
+      },
+      {
+       "name": "zero_count",
+       "value": 0
+      }
+     ],
+     "histograms": [
+      {
+       "name": "distribution (sqlite)",
+       "value": [
+        120000,
+        120000,
+        120000,
+        120000,
+        120000
+       ]
+      },
+      {
+       "name": "top_values",
+       "value": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+       ]
+      }
+     ]
+    }
+   },
+   "safeName": "orders",
+   "safeSchema": null,
+   "safeDatabase": null,
+   "safeQualifiedName": "orders"
+  }
+ ]
+}

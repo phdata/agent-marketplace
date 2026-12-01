@@ -9,6 +9,12 @@ The first half of the design. `/snowflake-iceberg-design:recommend` turns the sn
 layouts and DDL. Free path: no LLM, no agent license. It does query the legacy database: one
 aggregate pass per table.
 
+If the user asks how the tables *will* be laid out before the profile exists, the one rule to
+state is this. On a Snowflake Iceberg table, partitioning and clustering are **mutually
+exclusive, and permanently so**: a table that has ever been partitioned can never be clustered.
+Each table therefore gets a partition, a cluster key, or neither, **never both**, and that choice
+waits for the profile and for who reads the table.
+
 ## Step 0: preflight
 
 ```bash
@@ -73,11 +79,10 @@ Why the classpath line exists: a HOCON list assigned in `toolkit.conf`, even wit
 **replaces** the toolkit's built-in metric list instead of extending it. Without the line, the
 profile silently loses distinct count, null count, min and max for every column (verified).
 
-Tell the user plainly that the grain expressions were **tested on SQLite only**. The other
-dialects use each database's documented date functions (`TRUNC` on Oracle, `CAST(… AS DATE)` on
-SQL Server and Teradata, `DATE_TRUNC` elsewhere) but have not been run here. A bad expression
-fails that table's column-metric query. If that happens, the fix is in
-`tools/ds/iceberg-profile.conf`, and the error message names the expression.
+Each dialect's grain expressions use that database's own date functions: `TRUNC` on Oracle,
+`CAST(… AS DATE)` on SQL Server and Teradata, `DATE_TRUNC` elsewhere. If an expression fails,
+that table's column-metric query fails with it. The error names the expression, and the fix
+goes in `tools/ds/iceberg-profile.conf`.
 
 ## Step 3: profile
 

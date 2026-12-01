@@ -1,6 +1,6 @@
 ---
 name: recommend
-description: Recommend the layout of Snowflake-managed Iceberg tables for legacy tables being migrated, from a toolkit profile snapshot plus lineage when there is one. Chooses partition (a DAY/MONTH/YEAR/HOUR, BUCKET, TRUNCATE or identity transform), CLUSTER BY, or neither for each table, a permanent choice in Snowflake. Also sets the target file size and Iceberg-safe column types, writes a report with the evidence, and renders CREATE ICEBERG TABLE DDL. Use after /snowflake-iceberg-design:profile, or when asked how to partition or cluster an Iceberg table in Snowflake.
+description: Recommend the layout of Snowflake-managed Iceberg tables for legacy tables being migrated, from a toolkit profile snapshot plus lineage when there is one. Chooses partition (a DAY/MONTH/YEAR/HOUR, BUCKET, TRUNCATE or identity transform), CLUSTER BY, or neither for each table, a permanent choice in Snowflake. Also sets the target file size and Iceberg-safe column types, writes a report with the evidence, and renders CREATE ICEBERG TABLE DDL. Use after /snowflake-iceberg-design:profile, when asked how to partition or cluster an Iceberg table in Snowflake, when the user shares iceberg_sizing output or a table profile and asks what layout to use, or when they want CREATE ICEBERG TABLE DDL for migrated tables.
 ---
 
 # Recommend: profile + lineage → layouts, report and DDL
@@ -54,8 +54,8 @@ section 1), so list them and move on: most of the conversation belongs to the la
 
 ## Step 2: lineage evidence (when there is any)
 
-If the legacy estate has a lineage store (from `/sql-migration-assessment:collect` and
-`:lineage`), for each medium or large table:
+If a lineage store already exists for the legacy datasource (built by `ds lineage`), for each
+medium or large table:
 
 ```bash
 toolkit ds lineage <ds> --table <qualified table>
@@ -69,9 +69,8 @@ Read three sections:
 - **Writer Queries**: how the table is loaded: append by date, MERGE, truncate-and-reload.
 
 How much the counts mean depends on where the SQL came from (rubric section 5). Counts from
-collected DDL and scripts count the queries that mention a column, not how often they run. Only
+SQL scripts count the queries that mention a column, not how often they run. Only
 Snowflake and Databricks have live query history. No lineage store: say so and rely on Step 3.
-Offer the assessment plugin when the estate is large enough that interviewing does not scale.
 
 ## Step 3: ask the questions only the user can answer
 
@@ -89,9 +88,9 @@ Ask once, for all the medium and large tables together. Do not ask table by tabl
    - decimals whose precision the scan did not capture
    - semi-structured columns that would need `ICEBERG_VERSION = 3`
 
-For Oracle sources, `collect remote` DDL (if collected) shows the legacy partitioning. Rubric
-section 6 says how to read it, and how to treat SQL Server or Teradata schemes the user
-describes.
+The sizing output flags any column the scan reports as a legacy partition key
+(`source_partition_key`). No DDL is collected: everything else about the legacy layout comes
+from the user. Rubric section 6 says how to read a legacy scheme either way.
 
 ## Step 4: decide, then confirm
 

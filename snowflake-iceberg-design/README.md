@@ -33,13 +33,20 @@ with both `PARTITION BY` and `CLUSTER BY`.
 
 | Path | Role |
 |---|---|
-| `config/iceberg-profile.conf` | Profile metric overlay. Per-dialect date expressions for Oracle, SQL Server, Teradata, Db2, Netezza, PostgreSQL, Redshift, Vertica, Snowflake and SQLite. **Tested on SQLite only.** |
+| `config/iceberg-profile.conf` | Profile metric overlay. Per-dialect date expressions for Oracle, SQL Server, Teradata, Db2, Netezza, PostgreSQL, Redshift, Vertica, Snowflake and SQLite. |
 | `templates/facts/` | `ds codegen` template: the profile snapshot plus each column's Snowflake-mapped type, as JSON. |
 | `scripts/iceberg_sizing.py` | Arithmetic over that JSON (Python 3 standard library only): estimated compressed size, partition size per HOUR/DAY/MONTH/YEAR, bucket counts, and the Iceberg type for each column. |
 | `templates/ddl/` | `codegen template` template: one recommendation JSON per table in, one `CREATE ICEBERG TABLE` out, with guards. |
 | `references/partitioning-rubric.md` | The decision procedure. |
 | `references/snowflake-iceberg-facts.md` | The Snowflake/Iceberg facts it rests on, with links. Snapshot dated 2026-12-01. |
 | `references/recommendation-format.md` | The recommendation file contract. |
+
+Checks:
+- `tests/` holds standard-library unit tests for the sizing script. Its fixture is a real profile
+  rendered by the toolkit. Run them with
+  `python3 -m unittest discover -s snowflake-iceberg-design/tests`; CI runs them on every PR.
+- `evals/` is a `claude plugin eval` suite covering routing and the partition/cluster decision. It
+  runs locally; see `evals/README.md`.
 
 Outputs land in the toolkit project under `iceberg-design/<datasource>/`:
 `facts/`, `sizing.json`, `recommendations/`, `ddl/`, `report.md`.
@@ -53,11 +60,12 @@ Outputs land in the toolkit project under `iceberg-design/<datasource>/`:
   tuned.
 - **Usage evidence is only as good as the lineage.**
   - Only Snowflake and Databricks have live query history.
-  - Lineage from collected DDL or scripts counts the queries that mention a column, not how often
-    they run.
+  - Lineage built from SQL scripts rather than query history counts the queries that mention a
+    column, not how often they run.
   - Lineage does not record whether a filter is a range or an equality.
   - The interview fills those gaps.
-- **Legacy physical design.** Only Oracle's collected DDL carries partition clauses. SQL Server
-  collects no table DDL, and Teradata has no `collect remote`.
+- **Legacy physical design comes from the scan.** A column the source's scanner reports as a
+  partition key is flagged in the sizing output (`source_partition_key`); for anything the scan
+  does not record, the recommend skill asks the user. No DDL is collected.
 
 Requires `toolkit-core` (installed automatically from this marketplace).

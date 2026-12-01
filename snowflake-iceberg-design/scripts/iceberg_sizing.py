@@ -433,6 +433,8 @@ def text_report(report):
             flags = []
             if k["primary_key"]:
                 flags.append("pk")
+            if k["source_partition_key"]:
+                flags.append("legacy partition key")
             if k["identity_fits"]:
                 flags.append("identity fits (%.1f MB/value)" % k["identity_partition_mb"])
             if k["bucket_n"]:

@@ -138,9 +138,9 @@ migrated warehouse tables; recommend it only on direct evidence of such filters.
 |---|---|---|
 | Who reads the table: Snowflake only, or external engines too | The user | Decides section 2 |
 | How the table is loaded: append, MERGE, full reload; by which date | The user; writer queries in `ds lineage --table` | High |
-| Filter and join counts per column | `ds lineage --table` "Column Usage" (filter, join, group, order) | High when lineage came from query history. Counts from collected DDL or scripts count *queries that mention the column*, not how often they run. |
+| Filter and join counts per column | `ds lineage --table` "Column Usage" (filter, join, group, order) | High when lineage came from query history. Counts from SQL scripts count *queries that mention the column*, not how often they run. |
 | Reader queries' WHERE clauses (range or equality) | Top reader queries printed by `ds lineage --table` | Medium: read the SQL; the counts do not say which operator was used |
-| The legacy partition or index scheme | Collected Oracle DDL (`collect remote`); the user for other databases | Medium (section 6) |
+| The legacy partition or index scheme | The scan's partition-key flag (`source_partition_key` in the sizing output); otherwise the user | Medium (section 6) |
 | Size, span, cardinality, nulls | `iceberg_sizing.py` | Decides the grain and bucket counts |
 
 When the only evidence is the profile, recommend neither or a time partition backed by a
@@ -160,8 +160,10 @@ engine.
 | Teradata PRIMARY INDEX | How rows are distributed across nodes, not a partition. Ignore for layout; if the PI is the join key, consider clustering on it |
 | Teradata PPI `RANGE_N(date …)` | Same as Oracle range partitioning |
 
-Only Oracle's collected DDL carries these clauses today. SQL Server collects no table DDL, and
-Teradata has no `collect remote`, so ask the user.
+Everything here comes from the scan and profile; no DDL is collected. A column the source's
+scanner reports as a partition key shows `source_partition_key: true` in the sizing output. For
+anything the scan does not record (the scheme, its interval, a Teradata primary index), ask the
+user.
 
 ## 7. Worked example
 
