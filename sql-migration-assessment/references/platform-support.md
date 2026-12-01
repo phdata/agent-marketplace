@@ -7,12 +7,13 @@ is the same regardless.
 ## Read the current matrix, don't trust this one
 
 **The toolkit's own docs are the source of truth, and they ship into every project.** The tables
-below are a snapshot taken on **2026-11-06**, kept here so the common cases need no lookup — but
+below are a snapshot taken on **2026-11-06** and re-verified on **2026-11-30**, kept here so the common cases need no lookup — but
 the toolkit adds platforms and capabilities, and a stale "not supported" here would tell a user
 something is impossible when it has since shipped. That is the one failure mode worth guarding
 against, because it is silent.
 
-So when the platform in front of you is anything other than SQL Server, Oracle or Teradata, or
+So when the platform in front of you is anything other than SQL Server, Oracle, Redshift or
+Teradata, or
 when a user says a route should work that the table says does not, check the project's own copy
 first.
 
@@ -54,7 +55,7 @@ doc-sourced, and can drift.
 
 ## Collection routes
 
-*Snapshot 2026-11-06 — verify with the grep above before telling a user something is impossible.*
+*Snapshot 2026-11-30 — verify with the grep above before telling a user something is impossible.*
 
 | Platform | `collect remote` (object DDL) | `collect script` (files) | `collect history` (live) |
 |---|---|---|---|
@@ -64,14 +65,25 @@ doc-sourced, and can drift.
 | SQL Server | VIEW, PROCEDURE, FUNCTION — **no TABLE** | yes | no |
 | Teradata | **not supported** | **yes, including BTEQ** | no |
 | MySQL | TABLE, VIEW, PROCEDURE, FUNCTION | yes | no |
-| Hive | TABLE, VIEW | yes | no |
-| SQLite | TABLE, VIEW | yes | no |
+| Redshift | TABLE, VIEW, PROCEDURE — **no FUNCTION** | yes | no |
+| Hive | TABLE, VIEW | **no** | no |
+| SQLite | TABLE, VIEW | **no** | no |
+
+`collect script`'s column is **code-enforced**, not doc-sourced: anything else is refused with
+"SQL script import is not supported for datasource type '<type>'. Supported types: snowflake,
+databricks, mssql, teradata, oracle, mysql, redshift" (verified by running it, 2026-11-30). The
+2026-11-06 snapshot wrongly said yes for Hive and SQLite. Postgres is refused too, which is why a
+Redshift stub must use `jdbc:redshift:` rather than `jdbc:postgresql:`.
 
 So in practice:
 
 - **Teradata** is a script-file estate. There is no DDL collection; the SQL has to arrive as
   files — BTEQ scripts included — and `collect script` imports them. This is the single most
   common surprise.
+- **Redshift** can have its procedures collected live, but the Redshift JDBC driver does not ship
+  with the toolkit (only Snowflake's does): `/toolkit-core:connect` writes the datasource from its
+  Redshift template and names the jar to put in `lib/`. Scripts need neither: `collect script` against a stub datasource with a `jdbc:redshift:` URL — not
+  `jdbc:postgresql:`, since the URL scheme is the dialect. Functions are not collectable at all.
 - **SQL Server** cannot have its table DDL collected. Collect views, procedures and functions
   for the workload, and use `ds scan` for table and column metadata, which is a different
   snapshot and feeds the plan's sizing rather than its lineage.
@@ -87,7 +99,7 @@ So in practice:
 Patterns in a dialect it cannot parse surface as lineage errors rather than edges — which is why
 a low parse rate is the signal to check, not a thing to chase statement by statement.
 
-*Snapshot 2026-11-06 — same caveat.*
+*Snapshot 2026-11-30 — same caveat.*
 
 | Platform | Lineage |
 |---|---|
@@ -96,6 +108,8 @@ a low parse rate is the signal to check, not a thing to chase statement by state
 | SQL Server | From imported script files |
 | Teradata | From imported script files, including BTEQ |
 | Oracle | From imported script files **and** object DDL stored by `collect remote`. SQL and PL/SQL both parsed — procedures, functions, package bodies, anonymous blocks, triggers — so DML nested in package routines and control flow yields edges, and package routines are named `SCHEMA.PACKAGE.ROUTINE` |
+| MySQL | From imported script files **and** object DDL stored by `collect remote` |
+| Redshift | From imported script files **and** object DDL stored by `collect remote`. PL/pgSQL procedure bodies are parsed, so DML nested in control flow yields edges; `COPY`, `UNLOAD`, `VACUUM`, `ANALYZE` and grants are skipped, and dynamic SQL run through `EXECUTE` is not followed |
 
 If a platform's stored DDL yields no edges, the fallback costs nothing: `collect remote -o <dir>`
 has already written the same SQL out as files, so `collect script` can import them by the route
@@ -150,7 +164,7 @@ which is a fact about this marketplace, not about the toolkit.
 
 | Kind | What it is | Converter |
 |---|---|---|
-| `SCRIPT_FILE` | An imported script file — stored procedure, BTEQ script, job | `procedure-etl-conversion`, **SQL Server and Oracle only** |
+| `SCRIPT_FILE` | An imported script file — stored procedure, BTEQ script, job | `procedure-etl-conversion`, **SQL Server, Oracle and Redshift only** |
 | `INFORMATICA_MAPPING` | A mapping from an ETL import | `informatica-etl-conversion` |
 | `SSIS_PACKAGE` | An SSIS package from an ETL import or catalog DDL sweep | none — assessable only |
 | `QUERY_PATTERN` | A query pattern with no file provenance, usually from history | none — assessable only |

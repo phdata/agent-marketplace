@@ -1,0 +1,10 @@
+{
+  "name": "alteryx-etl-conversion",
+  "description": "Convert Alteryx Designer workflows (.yxmd) and analytic apps (.yxwz) into Snowflake pipelines: toolkit agent etl-extract --etl-platform=alteryx inlines the macros each workflow calls, isolates the sub-graph feeding every Output tool, and translates Formula, Filter and Multi-Row Formula expressions through its function table with no LLM, emitting one dataspec per Output that writes a database table. A target whose every tool composes carries its whole load as one INSERT ... SELECT and is consumed verbatim; the rest stay free-text specs that discovery reads. agent discovery then resolves each against the target warehouse into a data contract, a grouped human-review queue — optionally pre-answered by agents reading the original workflow — drives those to approved, and agent pipeline-build generates the transforms, tests, and synthetic-data spec. Snowflake target; there is no Alteryx assessment or migration plan, so conversion runs in one pass and cutover sequencing stays manual.",
+  "version": "0.1.0",
+  "author": { "name": "phData" },
+  "dependencies": [
+    { "name": "toolkit-core", "version": "^0.3" },
+    { "name": "toolkit-pipeline", "version": "^0.4" }
+  ]
+}

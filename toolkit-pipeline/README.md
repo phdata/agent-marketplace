@@ -29,7 +29,10 @@ DDL + initial/incremental transforms + data-quality tests + datagen spec
 | `/toolkit-pipeline:discover` | Dataspec → data contract, with the grouped human-review queue and resolve loop |
 | `/toolkit-pipeline:build` | Approved contract → pipeline code, tests, datagen spec |
 
-The dataspec field reference and per-tooling examples live in [references/](references/).
+The dataspec field reference and per-tooling examples live in [references/](references/), along
+with [auto-resolve.md](references/auto-resolve.md): how agents read the original ETL source and
+propose answers to the review queue, which a person then accepts or discards. The conversion
+plugins point at it from their own review steps.
 
 ## Bundled scripts
 
@@ -41,6 +44,10 @@ PATH, and `CLAUDE_PLUGIN_ROOT` is not set for the Bash tool.
 | `review_queue.py list [--dir discovery-out] [--all]` | Every contract's human-review items collapsed into one numbered list of distinct questions, biggest group first |
 | `review_queue.py show <group>` | Every item in one group, with its contract, description, comment, and resolver note |
 | `review_queue.py comment <group> "decision"` | Write one decision into every item in a group, across every contract that has it |
+| `review_queue.py status` | Per-contract approval and open-item counts |
+| `review_queue.py items [--contract NAME] [--json]` | One contract's items, numbered — the shape to hand an agent |
+| `review_queue.py draft --contract NAME --item N "answer" --source "..."` | Record a *proposed* answer in a sidecar beside the contract |
+| `review_queue.py drafts` / `accept` / `discard` | Read the proposals, promote them into the contracts’ comments, or throw them away |
 
 It exists because the review queue is mostly repeats — the same idiom across many target
 tables — and `--resolve` applies one comment per item, so a single decision broadcast across a

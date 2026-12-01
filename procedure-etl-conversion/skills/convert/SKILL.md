@@ -1,6 +1,6 @@
 ---
 name: convert
-description: Convert SQL Server (T-SQL) or Oracle (PL/SQL) stored-procedure ETL into Snowflake pipelines end to end — agent etl-extract --etl-platform=procedure parses each procedure and emits one dataspec per target table, agent discovery resolves them against the warehouse, a grouped review queue drives the contracts to approved, then agent pipeline-build generates the code. Use when the user wants to migrate, convert or rewrite stored procedures, T-SQL or PL/SQL ETL, or a legacy procedure-based warehouse load, for one migration-plan group or a whole set at once.
+description: Convert SQL Server (T-SQL), Oracle (PL/SQL) or Amazon Redshift (PL/pgSQL) stored-procedure ETL into Snowflake pipelines end to end — agent etl-extract --etl-platform=procedure parses each procedure and emits one dataspec per target table, agent discovery resolves them against the warehouse, a grouped review queue — optionally pre-answered by agents reading the original procedure body — drives the contracts to approved, then agent pipeline-build generates the code. Use when the user wants to migrate, convert or rewrite stored procedures, T-SQL, PL/SQL or Redshift PL/pgSQL ETL, or a legacy procedure-based warehouse load, for one migration-plan group or a whole set at once.
 ---
 
 # Convert: stored procedures → generated pipelines
@@ -39,11 +39,15 @@ deliberately not be following it.
 
 Settle these before anything else. Both are enforced by the toolkit and both fail the run:
 
-- **Source dialect must be `mssql` or `oracle`.** Nothing else. The extractor's supported set is
-  exactly those two, and anything else is refused with "Procedure extraction reads stored
-  procedures; the source dialect must be mssql or oracle". Never guess which one: parsing PL/SQL
-  as T-SQL, or the reverse, fails in ways that read like a broken procedure rather than a wrong
-  flag. Ask, or read it off the datasource.
+- **Source dialect must be `mssql`, `oracle` or `redshift`.** Nothing else. The extractor's
+  supported set is exactly those three, and anything else is refused with "Procedure extraction
+  reads stored procedures; the source dialect must be mssql or oracle or redshift". Never guess
+  which one: parsing PL/SQL as T-SQL, or the reverse, fails in ways that read like a broken
+  procedure rather than a wrong flag. Ask, or read it off the datasource. **Redshift is not
+  Postgres** here: its procedures are PL/pgSQL, but `--source-dialect=postgres` is refused, and only
+  `redshift` reads them. An older toolkit build that predates Redshift support still refuses it
+  with "must be mssql or oracle" — upgrade (`toolkit admin upgrade`, or `brew upgrade` for a
+  Homebrew install) before concluding it can't be done.
 - **Target platform must be Snowflake.** "Procedure extraction currently supports only the
   Snowflake target platform." Databricks works for Informatica but **not** for procedures — if
   the user wants Databricks, stop here and say so rather than starting a run that cannot finish.
@@ -53,7 +57,8 @@ If either is wrong, say which one and stop. Everything below assumes both hold.
 **Teradata comes up here constantly, so know the answer:** BTEQ scripts *are* supported by the
 toolkit — `collect script` imports them, `ds lineage` and `migration plan` read them, and
 `sql translate` converts their SQL — but **not by this path**. There is no deterministic
-procedure extraction for Teradata, because the extractor's grammars are T-SQL and PL/SQL. Say
+procedure extraction for Teradata, because the extractor's grammars are T-SQL, PL/SQL and
+Redshift PL/pgSQL. Say
 what *is* possible rather than just refusing; `references/procedure-runbook.md` has the
 breakdown and the two BTEQ lineage caveats worth repeating.
 
@@ -71,7 +76,8 @@ paths into the session at startup. Use that path; if the hook didn't run, the sc
 `scripts/toolkit_check.py` in the installed toolkit-core plugin directory.
 
 - **Target datasource**: the Snowflake account the pipelines are built against. This is a
-  *different* datasource from the legacy SQL Server or Oracle database the procedures came from.
+  *different* datasource from the legacy SQL Server, Oracle or Redshift database the procedures
+  came from.
   Confirm which it is with the user rather than inferring it from the datasource list, then
   probe it: `python3 "$TOOLKIT_CHECK" --level connect --datasource <target-ds>`.
 - **Target datasource filters**: discovery scans and profiles the warehouse live on *every*
@@ -108,6 +114,13 @@ plan possible later. Add `--types TABLE,VIEW,PROCEDURE` when the plan should see
 the same way; only the plan is unavailable, because nothing collected them. `toolkit collect
 script` can import them as query history if lineage is wanted later.
 
+**Redshift** works both ways. The live route needs the Redshift JDBC driver, which does not ship
+with the toolkit: `/toolkit-core:connect` writes the datasource from its Redshift template and
+names the jar to drop into `lib/` (TABLE, VIEW and PROCEDURE are collectable; FUNCTION is not). Scripts need neither — `collect script` never connects, so a stub datasource
+with `url = "jdbc:redshift://localhost:5439/DB"` sets the dialect, and Redshift procedure bodies
+are kept whole inside their `$$` quotes. Use the `jdbc:redshift:` scheme, never
+`jdbc:postgresql:`: the scheme *is* the dialect, and Postgres is not a procedure dialect.
+
 Either way, confirm what arrived before spending a run:
 
 ```bash
@@ -138,7 +151,7 @@ Stage the group's files into their own directory and run extraction over that.
 ```bash
 toolkit agent etl-extract procedures/ \
     --etl-platform=procedure \
-    --source-dialect=<mssql|oracle> \
+    --source-dialect=<mssql|oracle|redshift> \
     --target-platform=SNOWFLAKE \
     --dry-run 2>&1 | tee procedure-out/etl-extract-dryrun.log
 ```
@@ -168,7 +181,7 @@ Show the user the counts, then settle two things:
 ```bash
 toolkit agent etl-extract procedures/ \
     --etl-platform=procedure \
-    --source-dialect=<mssql|oracle> \
+    --source-dialect=<mssql|oracle|redshift> \
     --target-platform=SNOWFLAKE \
     [--tool=SQL|DBT|PYSPARK] [--dbt-profile <name>] \
     [--no-classify-loops] \
@@ -223,6 +236,13 @@ What to look at, and what is specific to procedures:
   derivation carries its `kind`, a `confidence`, the generated `sql`, and the `original`
   expression next to it, which is what to compare. Spot-check the gnarliest procedure rather
   than all of them.
+- **Dialect-specific skips and flags.** Each dialect splits and stages differently — the table is
+  in `references/procedure-runbook.md`. Redshift has the most to surface: `COPY`, `UNLOAD`,
+  `VACUUM` and `ANALYZE` are skipped (so a procedure whose real job is a `COPY` from S3 yields no
+  load for that table — that ingestion is rebuilt as a Snowflake stage), a load using something
+  with no Snowflake equivalent (`SIMILAR TO`, `SUPER` navigation, `AT TIME ZONE`,
+  `QUOTE_LITERAL`) is skipped with a warning naming it, and divisions are flagged for review
+  because Redshift divides integers as integers.
 - **Column types are not in the spec.** A procedure declares no types for its target columns, so
   the emitted DDL lists bare column names and says so: "Column types are not declared in the
   procedure; resolve them against the source catalog." Discovery resolves them against the
@@ -268,6 +288,55 @@ It collapses every contract's `humanReviewItems` into distinct questions, bigges
 `comment` writes one decision into every member item across every affected contract. Always
 `show` a group before deciding, to confirm it really is one question. The tags, and the two that
 only procedures produce, are tabulated in `references/procedure-runbook.md`.
+
+### Offer auto-resolve first
+
+The procedure body is right there on disk, and discovery never read it — it read the spec and the
+warehouse. So before working the list by hand, ask:
+
+> 24 items across 7 distinct questions. I can work through them with you one at a time, or start
+> one agent per contract to read the original procedure each spec came from and propose an answer
+> for every open item — you'd review the proposals before any of them is applied. Which do you
+> want?
+
+Worth it from roughly five distinct questions up. Never start the agents unasked.
+
+On a yes: one agent per contract **with open items**, at most about six in flight. Each brief
+names the contract, its items verbatim from
+`review_queue.py items --json --contract <name> --dir procedure-out/discovery-out`, the spec
+path, and **the `.sql` procedure script** the spec came from — the spec stem is
+`<schema>.<procedure>__<target>`, so the script is the one whose procedure matches that stem.
+Each agent writes proposals only:
+
+```bash
+python3 <plugin>/scripts/review_queue.py draft --contract <name> --item <n> \
+    "<the answer>" --source "<the statement or line it came from>" \
+    --dir procedure-out/discovery-out
+```
+
+and is told, in the brief: never edit `data-contract.json`, the spec, or any `.sql` file; never
+run `toolkit`; never set `approvedByHuman`; always cite the source — a statement or line in the
+procedure — and leave an item alone when the procedure doesn't answer it.
+
+Two things are specific to this platform. Extraction is deterministic here, so an agent's job is
+usually to explain *why* the translated statement is what it is, not to re-derive it — the spec
+already carries the authoritative transformation. And `[PROCEDURAL LOOP]` and
+`[LOOP REWRITE HINT]` items are exactly where reading the body pays most, because the loop's
+intent is in the procedure and nowhere else; they are also where a wrong answer is most
+expensive, so review those proposals hardest.
+
+Then review before anything is applied:
+
+```bash
+python3 <plugin>/scripts/review_queue.py drafts --dir procedure-out/discovery-out
+python3 <plugin>/scripts/review_queue.py accept --dir procedure-out/discovery-out
+```
+
+`accept` promotes proposals into the `comment` fields `--resolve` reads, refusing any marked
+`STALE` (a sweep renumbered the items underneath it). `discard` throws a bad batch away and
+leaves every contract exactly as it was. **Don't use the group-level `comment` while agents are
+in flight** — it writes across contracts they're drafting against. Full mechanics:
+`references/auto-resolve.md` in the **toolkit-pipeline** plugin.
 
 Then sweep:
 

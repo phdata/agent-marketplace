@@ -10,6 +10,9 @@ Usage (run with whichever Python 3 is on PATH - `python3` on macOS/Linux, `pytho
     python3 review_queue.py show    <group> [--dir discovery-out]
     python3 review_queue.py comment <group> "the decision" [--dir discovery-out]
                                     [--overwrite] [--dry-run]
+    python3 review_queue.py status  [--dir discovery-out]
+
+The human path, across contracts:
 
 `list`     one line per distinct question: how many items share it, its tag, its shape,
            and which contracts it appears in. Groups are numbered; the numbers are
@@ -18,6 +21,34 @@ Usage (run with whichever Python 3 is on PATH - `python3` on macOS/Linux, `pytho
            comment, and resolver note.
 `comment`  write one decision into every item in a group, across every contract that
            has it. The `--resolve` sweep then applies it everywhere at once.
+`status`   per-contract approval and open-item counts.
+
+The auto-resolve path, one contract at a time (see below):
+
+    python3 review_queue.py items   [--contract NAME] [--json] [--all]
+    python3 review_queue.py draft   --contract NAME --item N "the answer"
+                                    [--source "where it came from"] [--overwrite]
+    python3 review_queue.py drafts  [--contract NAME]
+    python3 review_queue.py accept  [--contract NAME] [--overwrite] [--dry-run]
+    python3 review_queue.py discard [--contract NAME]
+
+`items`    one contract's review items, numbered as `show` numbers them. `--json` is
+           the shape to hand an agent; open items only unless `--all`.
+`draft`    record a *proposed* answer to one item, in a sidecar beside the contract -
+           `review-drafts.json`. The contract itself is not touched.
+`drafts`   every proposed answer, with the source it cites, and a STALE marker on any
+           whose item has changed underneath it.
+`accept`   promote proposed answers into the contracts' `comment` fields, which is what
+           `--resolve` reads. This is the human gate: nothing an agent wrote reaches a
+           contract until this runs.
+`discard`  delete the proposals and leave the contracts untouched.
+
+Why the sidecar: an agent reading the original ETL source can answer most of a queue,
+but unreviewed model output must not land in a contract that `--resolve` will act on.
+Drafts keep the proposal and the decision apart, so a bad batch is thrown away with
+`discard` rather than edited back out of every contract. `accept` re-checks each item's
+description before promoting, because a re-run of discovery renumbers items and a draft
+written against the old numbering would otherwise answer the wrong question.
 
 Why this exists: the same idiom appears across many target tables, so the review queue
 is mostly repeats. `toolkit agent discovery --resolve` applies one comment per item, and
@@ -38,8 +69,8 @@ printer, so it gets reformatted once - cosmetic only, and `--resolve` rewrites i
 
 No third-party packages, and no jq: this runs the same on Windows, macOS, and Linux.
 
-Exit codes: 0 success, 2 usage error, 3 no contracts found, 4 no such group,
-            5 a contract could not be parsed.
+Exit codes: 0 success, 2 usage error, 3 no contracts found, 4 no such group, contract
+            or item, 5 a contract or draft file could not be parsed.
 """
 
 import argparse
@@ -262,10 +293,7 @@ def cmd_comment(groups, number, text, overwrite, dry_run):
 
     if not dry_run:
         for contract in {id(i["contract"]): i["contract"] for i in touched}.values():
-            body = json.dumps(contract["data"], indent=2, ensure_ascii=False)
-            if contract["trailing_newline"]:
-                body += "\n"
-            contract["path"].write_text(body, encoding="utf-8")
+            write_contract(contract)
 
     verb = "would comment" if dry_run else "commented"
     print("{} {} item(s) in group #{}:".format(verb, len(touched), number))
@@ -312,6 +340,282 @@ def cmd_status(contracts):
         print("Unapproved contracts are not built: pipeline-build skips them.")
 
 
+# ---------------------------------------------------------------------------
+# The auto-resolve lane: proposals live beside the contract, never in it, until
+# `accept` promotes them. Everything below works one contract at a time, so one
+# agent per contract can run concurrently without two of them writing one file.
+# ---------------------------------------------------------------------------
+
+DRAFTS_NAME = "review-drafts.json"
+
+
+def drafts_path(contract):
+    return contract["path"].parent / DRAFTS_NAME
+
+
+def load_drafts(contract):
+    """This contract's proposals, keyed by the 1-based item number they answer."""
+    path = drafts_path(contract)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as err:
+        sys.stderr.write("review_queue: {} is not valid JSON: {}\n".format(path, err))
+        sys.stderr.write("hint: 'discard' deletes it and starts the proposals over\n")
+        sys.exit(5)
+    drafts = {}
+    for entry in data.get("drafts") or []:
+        try:
+            drafts[int(entry.get("item"))] = entry
+        except (TypeError, ValueError):
+            continue    # an entry without a usable item number answers nothing
+    return drafts
+
+
+def write_drafts(contract, drafts):
+    """Replace the sidecar, or remove it once nothing is left to propose."""
+    path = drafts_path(contract)
+    if not drafts:
+        if path.is_file():
+            path.unlink()
+        return
+    body = {"contract": contract["name"],
+            "drafts": [drafts[number] for number in sorted(drafts)]}
+    path.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8")
+
+
+def write_contract(contract):
+    """Reserialize a contract whose items were edited in place - same mechanics as
+    `comment`, so the two paths produce byte-identical files."""
+    body = json.dumps(contract["data"], indent=2, ensure_ascii=False)
+    if contract["trailing_newline"]:
+        body += "\n"
+    contract["path"].write_text(body, encoding="utf-8")
+
+
+def find_contract(contracts, name):
+    for contract in contracts:
+        if contract["name"] == name:
+            return contract
+    sys.stderr.write("review_queue: no contract named '{}'\n".format(name))
+    sys.stderr.write("hint: one of {}\n"
+                     .format(", ".join(sorted(c["name"] for c in contracts))))
+    sys.exit(4)
+
+
+def contract_items(contract):
+    """This contract's review items in file order; `show` numbers them from 1."""
+    stm = contract["data"].get("sourceToTarget") or {}
+    return list(stm.get("humanReviewItems") or [])
+
+
+def chosen_contracts(contracts, only):
+    return [find_contract(contracts, only)] if only else contracts
+
+
+def cmd_items(contracts, only, as_json, show_all):
+    rows = []
+    for contract in chosen_contracts(contracts, only):
+        drafts = load_drafts(contract)
+        for number, item in enumerate(contract_items(contract), start=1):
+            description = item.get("description", "")
+            comment = item.get("comment", "") or ""
+            note = item.get("resolverNote", "") or ""
+            # A commented item the resolver did not refuse is waiting on the sweep,
+            # not on an answer - the same rule `list` hides a group by.
+            if not show_all and comment and not note:
+                continue
+            rows.append({
+                "contract": contract["name"],
+                "item": number,
+                "tag": tag_of(description),
+                "description": description,
+                "comment": comment,
+                "resolverNote": note,
+                "draft": (drafts.get(number) or {}).get("comment", ""),
+            })
+
+    if as_json:
+        json.dump(rows, sys.stdout, indent=2, ensure_ascii=False)
+        sys.stdout.write("\n")
+        return
+
+    if not rows:
+        print("No open review items{} - nothing to answer."
+              .format(" in " + only if only else ""))
+        return
+    print("{} open review item(s){}".format(len(rows), " in " + only if only else ""))
+    print("")
+    for row in rows:
+        print("  {} (item {})  [{}]".format(row["contract"], row["item"], row["tag"]))
+        print("    {}".format(row["description"]))
+        if row["comment"]:
+            print("    comment: {}".format(row["comment"]))
+        if row["resolverNote"]:
+            print("    NOT APPLIED: {}".format(row["resolverNote"]))
+        if row["draft"]:
+            print("    proposed: {}".format(row["draft"]))
+        print("")
+
+
+def cmd_draft(contracts, name, number, text, source, overwrite):
+    if not text.strip():
+        sys.stderr.write("review_queue: the answer is empty\n")
+        sys.exit(2)
+    contract = find_contract(contracts, name)
+    items = contract_items(contract)
+    if number < 1 or number > len(items):
+        sys.stderr.write("review_queue: {} has no item {} (it has {})\n"
+                         .format(name, number, len(items)))
+        sys.exit(4)
+    item = items[number - 1]
+
+    drafts = load_drafts(contract)
+    existing = drafts.get(number)
+    if existing and not overwrite:
+        print("{} item {} already has a proposal (pass --overwrite to replace it): {}"
+              .format(name, number, one_line(existing.get("comment", ""))))
+        return
+    drafts[number] = {
+        "item": number,
+        # Kept verbatim so `accept` can tell whether discovery renumbered the items
+        # underneath this proposal.
+        "description": item.get("description", ""),
+        "comment": text,
+        "source": source or "",
+    }
+    write_drafts(contract, drafts)
+    print("proposed an answer to {} item {} ({} proposal(s) now in {})"
+          .format(name, number, len(drafts), drafts_path(contract)))
+    if not source:
+        print("note: no --source given; a proposal that cites nothing is the hardest "
+              "kind to review.")
+
+
+def draft_state(contract, entry):
+    """Why a proposal cannot be promoted as it stands, or None when it can."""
+    items = contract_items(contract)
+    number = entry["item"]
+    if number < 1 or number > len(items):
+        return "the contract no longer has an item {}".format(number)
+    if items[number - 1].get("description", "") != entry.get("description", ""):
+        return ("item {}'s description changed, so this may answer a different question"
+                .format(number))
+    return None
+
+
+def cmd_drafts(contracts, only):
+    total = stale_count = 0
+    for contract in chosen_contracts(contracts, only):
+        drafts = load_drafts(contract)
+        if not drafts:
+            continue
+        print("{}  ({} proposal(s))".format(contract["name"], len(drafts)))
+        for number in sorted(drafts):
+            entry = drafts[number]
+            stale = draft_state(contract, entry)
+            total += 1
+            print("  item {}{}".format(number, "  STALE" if stale else ""))
+            print("    asked:    {}".format(one_line(entry.get("description", ""))))
+            print("    proposed: {}".format(entry.get("comment", "")))
+            if entry.get("source"):
+                print("    from:     {}".format(entry["source"]))
+            if stale:
+                stale_count += 1
+                print("    STALE: {}".format(stale))
+            print("")
+
+    if not total:
+        print("No proposals{}. 'draft' records them; nothing is pending."
+              .format(" for " + only if only else ""))
+        return
+    print("{} proposal(s), {} stale".format(total, stale_count))
+    print("Read them, then 'accept' to write them into the contracts as comments, "
+          "or 'discard' to drop them.")
+    if stale_count:
+        print("Stale proposals are never promoted: re-run the agent for those items, "
+              "or answer them by hand.")
+
+
+def cmd_accept(contracts, only, overwrite, dry_run):
+    applied, stale, skipped = [], [], []
+    touched, accepted_by_contract = {}, {}
+
+    for contract in chosen_contracts(contracts, only):
+        drafts = load_drafts(contract)
+        if not drafts:
+            continue
+        items = contract_items(contract)
+        for number in sorted(drafts):
+            entry = drafts[number]
+            reason = draft_state(contract, entry)
+            if reason:
+                stale.append((contract, entry, reason))
+                continue
+            item = items[number - 1]
+            if (item.get("comment") or "") and not overwrite:
+                skipped.append((contract, entry, item.get("comment") or ""))
+                continue
+            item["comment"] = entry.get("comment", "")
+            applied.append((contract, entry))
+            touched[id(contract)] = contract
+            accepted_by_contract.setdefault(id(contract), []).append(number)
+
+    if not dry_run:
+        for contract in touched.values():
+            write_contract(contract)
+        # A promoted proposal is now the contract's own comment, so drop it from the
+        # sidecar; anything stale or skipped stays visible to `drafts`.
+        for key, numbers in accepted_by_contract.items():
+            contract = touched[key]
+            drafts = load_drafts(contract)
+            for number in numbers:
+                drafts.pop(number, None)
+            write_drafts(contract, drafts)
+
+    verb = "would accept" if dry_run else "accepted"
+    print("{} {} proposal(s) into {} contract(s)"
+          .format(verb, len(applied), len(touched)))
+    for contract, entry in applied:
+        print("  {} (item {}): {}"
+              .format(contract["name"], entry["item"], one_line(entry.get("comment", ""))))
+    if skipped:
+        print("")
+        print("left {} item(s) that already have a comment alone "
+              "(pass --overwrite to replace):".format(len(skipped)))
+        for contract, entry, comment in skipped:
+            print("  {} (item {}): {}"
+                  .format(contract["name"], entry["item"], one_line(comment)))
+    if stale:
+        print("")
+        print("did NOT promote {} stale proposal(s):".format(len(stale)))
+        for contract, entry, reason in stale:
+            print("  {} (item {}): {}".format(contract["name"], entry["item"], reason))
+    if applied and not dry_run:
+        print("")
+        print("Now sweep every contract with 'toolkit agent discovery <ds> <spec> "
+              "--resolve <contract>'.")
+
+
+def cmd_discard(contracts, only):
+    dropped = 0
+    for contract in chosen_contracts(contracts, only):
+        path = drafts_path(contract)
+        if path.is_file():
+            path.unlink()
+            dropped += 1
+            print("discarded the proposals for {}".format(contract["name"]))
+    if not dropped:
+        print("No proposals{} to discard."
+              .format(" for " + only if only else ""))
+    else:
+        print("")
+        print("{} contract(s) left exactly as they were - 'accept' had not run on "
+              "these proposals.".format(dropped))
+
+
 def main(argv=None):
     dir_help = ("directory holding <name>/data-contract.json "
                 "(default: discovery-out)")
@@ -349,6 +653,44 @@ def main(argv=None):
     p_comment.add_argument("--dry-run", action="store_true",
                            help="print what would change, write nothing")
 
+    contract_help = "one contract by name (default: every contract under --dir)"
+
+    p_items = sub.add_parser("items", parents=[common],
+                             help="one contract's review items, numbered")
+    p_items.add_argument("--contract", metavar="NAME", help=contract_help)
+    p_items.add_argument("--json", action="store_true", dest="as_json",
+                         help="machine-readable, the shape to hand an agent")
+    p_items.add_argument("--all", action="store_true",
+                         help="include items that are commented and not refused")
+
+    p_draft = sub.add_parser("draft", parents=[common],
+                             help="propose an answer to one item, in a sidecar")
+    p_draft.add_argument("--contract", metavar="NAME", required=True,
+                         help="the contract holding the item")
+    p_draft.add_argument("--item", type=int, required=True,
+                         help="the item number, as 'items' and 'show' print it")
+    p_draft.add_argument("text", help="the proposed answer")
+    p_draft.add_argument("--source", metavar="TEXT",
+                         help="what in the original ETL source this came from")
+    p_draft.add_argument("--overwrite", action="store_true",
+                         help="replace a proposal already recorded for this item")
+
+    p_drafts = sub.add_parser("drafts", parents=[common],
+                              help="every proposed answer, with what it cites")
+    p_drafts.add_argument("--contract", metavar="NAME", help=contract_help)
+
+    p_accept = sub.add_parser("accept", parents=[common],
+                              help="promote proposals into the contracts' comments")
+    p_accept.add_argument("--contract", metavar="NAME", help=contract_help)
+    p_accept.add_argument("--overwrite", action="store_true",
+                          help="replace comments that are already there")
+    p_accept.add_argument("--dry-run", action="store_true",
+                          help="print what would change, write nothing")
+
+    p_discard = sub.add_parser("discard", parents=[common],
+                               help="delete proposals, leaving contracts untouched")
+    p_discard.add_argument("--contract", metavar="NAME", help=contract_help)
+
     args = parser.parse_args(argv)
     if not args.command:
         parser.print_help()
@@ -357,6 +699,24 @@ def main(argv=None):
     contracts = load_contracts(Path(args.dir))
     if args.command == "status":
         cmd_status(contracts)
+        return 0
+    # The auto-resolve lane addresses items by contract and number, so it never needs
+    # the cross-contract grouping - and it still works when nothing is groupable.
+    if args.command == "items":
+        cmd_items(contracts, args.contract, args.as_json, args.all)
+        return 0
+    if args.command == "draft":
+        cmd_draft(contracts, args.contract, args.item, args.text, args.source,
+                  args.overwrite)
+        return 0
+    if args.command == "drafts":
+        cmd_drafts(contracts, args.contract)
+        return 0
+    if args.command == "accept":
+        cmd_accept(contracts, args.contract, args.overwrite, args.dry_run)
+        return 0
+    if args.command == "discard":
+        cmd_discard(contracts, args.contract)
         return 0
 
     groups = group_items(collect_items(contracts))

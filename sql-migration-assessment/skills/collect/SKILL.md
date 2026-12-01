@@ -34,17 +34,18 @@ one-line `grep`s that read it out of the project's own `docs/toolkit/data-source
 themselves with `toolkit_check.py --project-dir`, so they work from any directory; a bare
 `No such file or directory` means the docs were skipped with `--docs=false`, which that reference
 tells you how to fix. Use those whenever the platform
-is not one of the three below, or whenever a user says a route should work that the table says
+is not one of those below, or whenever a user says a route should work that the table says
 does not: the toolkit gains platforms, and a stale "not supported" is the one error here that
 fails silently rather than loudly.
 
-The common cases, as of 2026-11-06:
+The common cases, as of 2026-11-30:
 
 | Platform | Route |
 |---|---|
 | **Teradata** | `collect script` only — no DDL collection exists. BTEQ scripts included. |
 | **SQL Server** | `collect remote` for VIEW, PROCEDURE, FUNCTION — **no TABLE** — or `collect script` |
 | **Oracle** | `collect remote` for all four types, or `collect script`. PL/SQL package bodies are parsed |
+| **Redshift** | `collect remote` for TABLE, VIEW, PROCEDURE (no FUNCTION) — the driver isn't bundled, so `/toolkit-core:connect` (which has a Redshift template) names the jar — or `collect script` with a stub. PL/pgSQL bodies are parsed |
 | **Snowflake / Databricks** | `collect history` for live query history, the only route that sees ad-hoc and BI SQL |
 
 Ask what the user has before choosing: a Teradata shop usually has a directory of BTEQ scripts in
@@ -87,7 +88,10 @@ toolkit collect script <ds> -i sql-scripts/
   what makes a Teradata assessment possible with no Teradata access at all.
 - The datasource's configured type decides which dialect the scripts are parsed as. Getting it
   wrong is the usual cause of a near-zero parse rate, and it reads like broken SQL rather than a
-  wrong setting.
+  wrong setting. The type is the JDBC URL's scheme — so for **Redshift** use
+  `jdbc:redshift://localhost:5439/DB`, never `jdbc:postgresql:`, even though Redshift speaks the
+  Postgres protocol: `jdbc:postgresql:` makes it a Postgres datasource, which is not in
+  `collect script`'s list of dialects and which procedure conversion refuses outright.
 - **BTEQ** is handled, with its dot-commands isolated and deliberately dropped. Two of those
   drops change what the lineage is worth: `.IMPORT` / `.EXPORT` / `.RUN` are surfaced as
   **warnings** and never stored, so file-based movement is invisible; and `.IF ... THEN <sql>` is

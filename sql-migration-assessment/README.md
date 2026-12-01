@@ -69,7 +69,7 @@ the breakdown, which is usually the most useful number in the whole assessment:
 
 | Kind | Converter |
 |---|---|
-| `SCRIPT_FILE` — procedure, BTEQ script, job | [procedure-etl-conversion](../procedure-etl-conversion/), **SQL Server and Oracle only** |
+| `SCRIPT_FILE` — procedure, BTEQ script, job | [procedure-etl-conversion](../procedure-etl-conversion/), **SQL Server, Oracle and Redshift only** |
 | `INFORMATICA_MAPPING` | [informatica-etl-conversion](../informatica-etl-conversion/) |
 | `SSIS_PACKAGE` | none — assessable only |
 | `QUERY_PATTERN` | none — assessable only |

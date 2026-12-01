@@ -67,7 +67,7 @@ four different process kinds — and it reads the JSON off disk because
 the migration costs:
 
 ```
-SCRIPT_FILE            412   procedure-etl-conversion (SQL Server / Oracle procedures)
+SCRIPT_FILE            412   procedure-etl-conversion (SQL Server / Oracle / Redshift procedures)
 INFORMATICA_MAPPING      0   informatica-etl-conversion
 SSIS_PACKAGE            37   no converter - assessable only
 QUERY_PATTERN          188   no converter - assessable only
@@ -87,7 +87,7 @@ Then walk the user through, in this order:
    warehouse equivalent, which someone has to rebuild as a stage, an unload or a connector.
 6. **What has no converter.** Be explicit. A complete plan can still be mostly work that nothing
    automates — `SSIS_PACKAGE` and `QUERY_PATTERN` processes have no conversion path today, and
-   `SCRIPT_FILE` only converts for SQL Server and Oracle. A Teradata BTEQ estate is fully
+   `SCRIPT_FILE` only converts for SQL Server, Oracle and Redshift. A Teradata BTEQ estate is fully
    assessable and not convertible by any current plugin, though `toolkit sql translate` will
    translate the SQL itself.
 
@@ -118,7 +118,7 @@ by comparing modification times.
 
 Say plainly what the plan is for and who takes it next:
 
-- `SCRIPT_FILE` processes on SQL Server or Oracle → `/procedure-etl-conversion:convert`, one
+- `SCRIPT_FILE` processes on SQL Server, Oracle or Redshift → `/procedure-etl-conversion:convert`, one
   group at a time, lowest wave first (its foundation group, if there is one, feeds everything
   else).
 - `INFORMATICA_MAPPING` processes → `/informatica-etl-conversion:wave`. Note that plugin assesses

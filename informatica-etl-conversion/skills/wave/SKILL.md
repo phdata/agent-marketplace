@@ -1,6 +1,6 @@
 ---
 name: wave
-description: Convert Informatica mappings into pipelines end to end — one migration-plan group, or a whole small corpus when there is no plan: agent etl-extract behind a dry-run cost gate, agent discovery against the target warehouse, a grouped review queue to approved contracts, then agent pipeline-build. Use when the user wants to convert or migrate mappings, a wave, or a plan group, or to resume a partially converted one.
+description: Convert Informatica mappings into pipelines end to end — one migration-plan group, or a whole small corpus when there is no plan: agent etl-extract behind a dry-run cost gate, agent discovery against the target warehouse, a grouped review queue to approved contracts — optionally pre-answered by agents reading the original mapping XML — then agent pipeline-build. Use when the user wants to convert or migrate mappings, a wave, or a plan group, or to resume a partially converted one.
 ---
 
 # Wave: plan group → generated pipelines
@@ -288,14 +288,59 @@ one decision resolves many items at once.
    `ITEMS REQUIRING YOUR REVIEW` section states each item in prose, and CRITICAL warnings
    don't appear in the queue at all.
 
-2. **Work the list in order, biggest group first.** `review_queue.py show <n>` prints every
+2. **Offer auto-resolve before answering anything by hand.** Most of these questions are
+   already answered in the mapping XML the spec came from — and discovery never read it. So ask:
+
+   > 38 items across 9 distinct questions. I can work through them with you one at a time, or
+   > start one agent per contract to read the original mapping each spec came from and propose
+   > an answer for every open item — you'd review the proposals before any of them is applied.
+   > Which do you want?
+
+   Worth it from roughly five distinct questions up; below that, asking directly is faster.
+   Never start the agents unasked.
+
+   On a yes: one agent per contract **with open items**, at most about six in flight. Each brief
+   names the contract, its items verbatim from
+   `review_queue.py items --json --contract <name> --dir "$WAVE/discovery-out"`, the spec path,
+   and **the staged mapping XML** the spec came from — `infa_corpus.py find <mapping>` locates it
+   in `$WAVE/xml/`, since the spec stem is `<mapping>__<target>`. Each agent writes proposals
+   only:
+
+   ```bash
+   python3 <plugin>/scripts/review_queue.py draft --contract <name> --item <n> \
+       "<the answer>" --source "<the transformation and port it came from>" \
+       --dir "$WAVE/discovery-out"
+   ```
+
+   and is told, in the brief: never edit `data-contract.json`, the spec, or any XML; never run
+   `toolkit`; never set `approvedByHuman`; always cite the source — for Informatica that's a
+   transformation and port, like "EXPTRANS port `o_signup_dt`" — and leave an item alone when the
+   mapping doesn't answer it. An agent can't see the warehouse, so a `[JOIN FAILED]` match rate
+   is evidence it can only comment on, not re-measure.
+
+   Then review before anything is applied:
+
+   ```bash
+   python3 <plugin>/scripts/review_queue.py drafts --dir "$WAVE/discovery-out"
+   python3 <plugin>/scripts/review_queue.py accept --dir "$WAVE/discovery-out"
+   ```
+
+   Read every proposal that cites nothing, and the repeated question where one wrong reading
+   does the most damage. `accept` promotes proposals into the `comment` fields `--resolve` reads,
+   refusing any marked `STALE` (a sweep renumbered the items underneath it). `discard` throws a
+   bad batch away and leaves every contract exactly as it was. **Don't use the group-level
+   `comment` while agents are in flight** — it writes across contracts they're drafting against.
+
+   Full mechanics: `references/auto-resolve.md` in the **toolkit-pipeline** plugin.
+
+3. **Work the list in order, biggest group first.** `review_queue.py show <n>` prints every
    item in a group with its contract and full description — always read that before deciding,
    to confirm the group is one question and not two that share a shape. Then put one proposal
    to the user ("every `TO_DATE(..., 'MM/DD/YYYY')` becomes `TRY_TO_DATE`, null on failure —
    agreed?"), and capture the answer in their own words. What each tag is asking is tabulated
    in the runbook.
 
-3. **Write the decision across the whole group at once:**
+4. **Write the decision across the whole group at once:**
 
    ```bash
    python3 <plugin>/scripts/review_queue.py comment <n> "<the user's decision>" \
@@ -309,7 +354,7 @@ one decision resolves many items at once.
    change, but leaves an item open when its amendments contradict how an earlier item changed
    the same mapping or join.
 
-4. **Sweep the whole group**:
+5. **Sweep the whole group**:
 
    ```bash
    for f in "$WAVE"/etl-specs/*.discovery.yaml; do
@@ -325,7 +370,7 @@ one decision resolves many items at once.
    when none remain. Contracts without comments pass through unchanged, so sweeping them all is
    safe.
 
-5. **Re-queue and repeat** until every contract is approved
+6. **Re-queue and repeat** until every contract is approved
    (`review_queue.py status --dir "$WAVE/discovery-out"` gives the per-contract view). Each
    commented item is all-or-nothing: one the resolver refused comes back flagged
    `NOT APPLIED` with its reason, and the next comment has to address that reason rather than
