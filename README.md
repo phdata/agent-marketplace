@@ -16,6 +16,7 @@ so engineering repos don't each carry their own `.claude/skills/`.
 | [informatica-etl-conversion](informatica-etl-conversion/) | Convert Informatica PowerCenter mappings into Snowflake or Databricks pipelines: `agent etl-extract` behind a dry-run cost gate, discovery with a grouped human-review queue, and pipeline-build — one migration-plan group at a time, or a small corpus in a single pass. |
 | [procedure-etl-conversion](procedure-etl-conversion/) | Convert SQL Server (T-SQL), Oracle (PL/SQL) and Amazon Redshift (PL/pgSQL) stored-procedure ETL into Snowflake pipelines: `agent etl-extract --etl-platform=procedure` parses and dialect-translates each procedure **deterministically, with no LLM**, then discovery with a grouped review queue and pipeline-build. Snowflake target only. |
 | [alteryx-etl-conversion](alteryx-etl-conversion/) | Convert Alteryx Designer workflows (`.yxmd`) and analytic apps (`.yxwz`) into Snowflake pipelines: `agent etl-extract --etl-platform=alteryx` inlines the `.yxmc` macros and walks back from each Output tool, then discovery with a grouped review queue and pipeline-build. One pass over the corpus — there is no Alteryx assessment or migration plan. |
+| [snowflake-iceberg-design](snowflake-iceberg-design/) | Design Snowflake-managed Iceberg tables for data leaving a legacy database: `ds profile` with time-grain metrics, a sizing pass, then per-table `PARTITION BY` / `CLUSTER BY` / neither — permanent alternatives in Snowflake, so partitioning is confirmed table by table — plus target file size, Iceberg-safe column types, a report and `CREATE ICEBERG TABLE` DDL. No LLM or agent license. |
 
 The plugins split along the line where the cost does. **Assessment** —
 `sql-migration-assessment` for databases and SQL scripts, `informatica-assessment` for a
@@ -51,10 +52,12 @@ Inside Claude Code:
 /plugin install informatica-etl-conversion@phdata
 /plugin install procedure-etl-conversion@phdata
 /plugin install alteryx-etl-conversion@phdata
+/plugin install snowflake-iceberg-design@phdata
 ```
 
 Dependencies install automatically from this marketplace: `toolkit-pipeline`,
-`toolkit-datagen`, `sql-migration-assessment` and `informatica-assessment` each pull in
+`toolkit-datagen`, `sql-migration-assessment`, `informatica-assessment` and
+`snowflake-iceberg-design` each pull in
 `toolkit-core`, and
 `informatica-etl-conversion`, `procedure-etl-conversion` and `alteryx-etl-conversion` each pull in
 `toolkit-core` and `toolkit-pipeline`.
@@ -76,6 +79,7 @@ cortex plugin install github:phdata/agent-marketplace/informatica-assessment
 cortex plugin install github:phdata/agent-marketplace/informatica-etl-conversion
 cortex plugin install github:phdata/agent-marketplace/procedure-etl-conversion
 cortex plugin install github:phdata/agent-marketplace/alteryx-etl-conversion
+cortex plugin install github:phdata/agent-marketplace/snowflake-iceberg-design
 ```
 
 Notes:

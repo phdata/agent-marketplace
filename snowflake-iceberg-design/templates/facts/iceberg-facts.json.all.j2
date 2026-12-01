@@ -1,0 +1,4 @@
+{#- snowflake-iceberg-design: dump a profile snapshot as JSON for scripts/iceberg_sizing.py.
+    Render with `toolkit ds codegen <ds>:profile:<ts> --target snowflake`: --target adds each
+    column's `mappedType` (the Snowflake type) beside `type` (the source type). -#}
+{"source_datasource": {{ source_datasource | tojson }}, "tables": {{ tables | tojson }}}
