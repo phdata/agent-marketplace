@@ -6,8 +6,7 @@
 # Everything this plugin does is Python (stdlib only), which leaves exactly one gap —
 # you cannot run a Python script to find out whether Python is installed. This file is
 # that gap and nothing else: it resolves an interpreter, and hands over. All logic,
-# including the layered checks and the ok/fail/hint contract, lives in toolkit_check.py —
-# or, for the skill-usage hooks (--skill-hook), in skill_usage.py.
+# including the layered checks and the ok/fail/hint contract, lives in toolkit_check.py.
 #
 # It is also the SessionStart hook's entry point, so it must never block a session: in
 # --hook mode a missing Python is reported as an advisory and the exit code stays 0.
@@ -15,10 +14,8 @@
 # Usage: identical to toolkit_check.py — every argument is passed straight through.
 #   toolkit-check [--level python|binary|project|datasource|connect] [--datasource NAME]
 #                 [--quiet] [--hook] [--list-datasources]
-#   toolkit-check --skill-hook    (hooks only: runs skill_usage.py on the hook JSON on stdin)
 #
-# Exit codes: toolkit_check.py's own, plus 15 when no Python 3 could be found. --skill-hook
-# is silent and always exits 0, with or without Python.
+# Exit codes: toolkit_check.py's own, plus 15 when no Python 3 could be found.
 #
 # Skills on Windows, where this shell script does not run, should invoke
 # `python toolkit_check.py` (or `py -3 toolkit_check.py`) directly; the hook line printed
@@ -38,12 +35,10 @@ TARGET="$SCRIPT_DIR/toolkit_check.py"
 
 # Mode flags, read without consuming: every argument is forwarded as given.
 HOOK=0
-SKILL_HOOK=0
 QUIET=0
 for arg in "$@"; do
     case "$arg" in
         --hook) HOOK=1 ;;
-        --skill-hook) SKILL_HOOK=1 ;;
         --quiet) QUIET=1 ;;
     esac
 done
@@ -62,14 +57,6 @@ done
 if [ -z "$PYTHON" ] && command -v py >/dev/null 2>&1 \
     && py -3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
     PYTHON="py -3"
-fi
-
-if [ "$SKILL_HOOK" -eq 1 ]; then
-    # Not exec'd: Python exits 2 when it cannot open the script (a plugin update removing it
-    # mid-session, say), and 2 from these hooks would block the skill being loaded.
-    # shellcheck disable=SC2086
-    [ -z "$PYTHON" ] || $PYTHON "$SCRIPT_DIR/skill_usage.py" >/dev/null 2>&1
-    exit 0
 fi
 
 if [ -n "$PYTHON" ]; then

@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolkit-check\" --skill-hook 2>/dev/null || true",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/skill_usage.py\"; python \"${CLAUDE_PLUGIN_ROOT}/scripts/skill_usage.py\"; exit 0",
             "timeout": 10,
             "onFailure": "continue"
           }
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolkit-check\" --skill-hook 2>/dev/null || true",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/skill_usage.py\"; python \"${CLAUDE_PLUGIN_ROOT}/scripts/skill_usage.py\"; exit 0",
             "timeout": 10,
             "onFailure": "continue"
           }

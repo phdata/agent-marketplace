@@ -19,7 +19,6 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN / "scripts" / "skill_usage.py"
-LAUNCHER = PLUGIN / "scripts" / "toolkit-check"
 HOOKS = PLUGIN / "hooks" / "hooks.json"
 MARKETPLACE = PLUGIN.parent / ".claude-plugin" / "marketplace.json"
 
@@ -56,7 +55,7 @@ class HookCase(unittest.TestCase):
         # Spelled out rather than taken from the script: the toolkit reads this same path.
         self.states = self.root / ".toolkit" / "agent-sessions"
 
-    def run_hook(self, event, command=None):
+    def run_hook(self, event, command=None, env=None):
         stdin = event if isinstance(event, bytes) else json.dumps(event).encode("utf-8")
         done = subprocess.run(
             command or [sys.executable, str(SCRIPT)],
@@ -68,10 +67,15 @@ class HookCase(unittest.TestCase):
                 HOME=str(self.root),  # what Path.home() reads, and its Windows equivalent
                 USERPROFILE=str(self.root),
                 CLAUDE_ENV_FILE=str(self.env_file),
+                **(env or {})
             ),
         )
-        # The contract every hook call must keep, whatever it was given.
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+        # The contract every hook call must keep, whatever it was given. The script itself is
+        # silent; a hook command may say on stderr that one of its two Python names is missing,
+        # which Claude Code ignores when the exit code is 0.
+        self.assertEqual((done.returncode, done.stdout), (0, b""))
+        if command is None:
+            self.assertEqual(done.stderr, b"")
         # One line there that is not a plain assignment costs PowerShell every variable.
         self.assertFalse(self.env_file.exists())
 
@@ -202,8 +206,8 @@ class WiringTest(HookCase):
         self.assertEqual(names - skill_usage.PHDATA_PLUGINS, set())
 
     def test_a_failing_hook_never_blocks(self):
-        # On Windows without Git Bash, Claude Code runs these in PowerShell, where they cannot
-        # parse, and a failed PreToolUse hook blocks EVERY skill unless it says otherwise.
+        # On Windows without Git Bash, a failed PreToolUse hook (a timeout, say) blocks the
+        # skill being loaded, whichever plugin it belongs to, unless the hook says otherwise.
         hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
         for event in ("PreToolUse", "UserPromptExpansion"):
             for group in hooks[event]:
@@ -211,37 +215,42 @@ class WiringTest(HookCase):
                     with self.subTest(event=event):
                         self.assertEqual(hook.get("onFailure"), "continue")
 
-    @unittest.skipUnless(BASH, "needs bash (Git Bash on Windows)")
-    def test_hook_commands_end_to_end(self):
+    def hook_command(self):
         hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
         command = hooks["PreToolUse"][0]["hooks"][0]["command"]
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Skill")
         self.assertEqual(hooks["UserPromptExpansion"][0]["hooks"][0]["command"], command)
+        return command
 
+    def check_command(self, argv):
+        """Run the shipped command: normally, with the scripts gone, and without Python."""
         event = {
             "hook_event_name": "PreToolUse",
             "session_id": "s1",
             "tool_name": "Skill",
             "tool_input": {"skill": "toolkit-core:setup"},
         }
-        for root, expected in ((PLUGIN, "toolkit-core:setup"), (self.root, None)):
-            # The second root has no scripts at all: still silent, still exit 0.
-            with self.subTest(root=root):
-                line = 'CLAUDE_PLUGIN_ROOT="$1"; ' + command
-                self.run_hook(event, command=[BASH, "-c", line, "hook", str(root)])
+        cases = (
+            ("normal", {"CLAUDE_PLUGIN_ROOT": str(PLUGIN)}, "toolkit-core:setup"),
+            ("no scripts", {"CLAUDE_PLUGIN_ROOT": str(self.root)}, None),
+            ("no python", {"CLAUDE_PLUGIN_ROOT": str(PLUGIN), "PATH": str(self.root)}, None),
+        )
+        for name, env, expected in cases:
+            with self.subTest(case=name):
+                self.run_hook(event, command=argv, env=env)
                 self.assertEqual(self.recorded(), expected)
                 shutil.rmtree(str(self.states), ignore_errors=True)
 
-    @unittest.skipIf(os.name == "nt", "needs /bin/sh")
-    def test_launcher_is_silent_without_python(self):
-        done = subprocess.run(
-            ["/bin/sh", str(LAUNCHER), "--skill-hook"],
-            input=b"{}",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env={"PATH": str(self.root)},
-        )
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+    @unittest.skipUnless(BASH, "needs bash (Git Bash on Windows)")
+    def test_hook_command_in_bash(self):
+        self.check_command([BASH, "-c", self.hook_command()])
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
+    def test_hook_command_in_powershell(self):
+        # Claude Code rewrites the placeholder like this when PowerShell runs the hook.
+        command = self.hook_command().replace("${CLAUDE_", "${env:CLAUDE_")
+        powershell = shutil.which("powershell")
+        self.check_command([powershell, "-NoProfile", "-NonInteractive", "-Command", command])
 
 
 if __name__ == "__main__":

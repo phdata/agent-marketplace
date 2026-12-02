@@ -11,8 +11,10 @@ Claude Code gives every Bash and PowerShell command the same session id, as
 CLAUDE_CODE_SESSION_ID. The path and the content are a contract with the toolkit: change them
 on both sides or not at all.
 
-Not meant to be run by hand: Claude Code calls it, through `toolkit-check --skill-hook`, with
-the hook's JSON on stdin.
+Not meant to be run by hand: Claude Code calls it with the hook's JSON on stdin. hooks.json
+runs it as `python3 ...; python ...; exit 0`, the one form that sh, bash and Windows PowerShell
+all parse. PowerShell is what runs hooks on Windows without Git Bash, and the sh launcher cannot
+run there. Where both names exist the second run finds stdin empty and does nothing.
 
     PreToolUse (Skill)   Claude loaded a skill.
     UserPromptExpansion  the user typed /plugin:skill, which bypasses PreToolUse.

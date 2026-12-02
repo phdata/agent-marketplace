@@ -96,8 +96,7 @@ never runs `toolkit auth` (credentials are the user's to enter).
 `scripts/toolkit-check` is a ~60-line POSIX `sh` script, with `scripts/toolkit-check.cmd` as
 its `cmd` twin for Windows. They are the only things here that are not Python. It exists because of one unavoidable gap: **you cannot run a Python script to find out
 whether Python is installed.** It holds no logic — it resolves an interpreter (`python3`, then
-`python`, then `py -3`) and hands every argument straight to `toolkit_check.py` (or, for the
-`--skill-hook` mode only hooks use, runs `skill_usage.py`).
+`python`, then `py -3`) and hands every argument straight to `toolkit_check.py`.
 
 When no Python 3 is found it reports that itself, in the same `fail:`/`hint:` contract, and exits
 15:
@@ -120,7 +119,7 @@ called. On Windows, where it does not run, invoke `python toolkit_check.py` (or
 | `scripts/toolkit-check` (sh launcher) | yes | yes | no — use `toolkit-check.cmd` |
 | `scripts/toolkit-check.cmd` (Windows launcher) | n/a | n/a | yes |
 | The `SessionStart` hook | yes | yes | needs one settings entry, below |
-| The skill usage hooks | yes | yes, tested outside Claude Code (see below) | no |
+| The skill usage hooks | yes | yes, tested outside Claude Code (see below) | yes |
 
 The Python is portable by construction: standard library only, `pathlib` for every path, no
 POSIX-only modules, and the Windows batch launcher (`toolkit.bat`) is recognized alongside the
@@ -174,8 +173,7 @@ work even when none of the plugins' scripts can run.
 
 ## Skill usage: which skill led to a command
 
-Two more hooks, both calling `toolkit-check --skill-hook` (which runs `scripts/skill_usage.py`),
-record the last phData skill loaded in each session, so the Toolkit CLI can include it in the
+Two more hooks, both running `scripts/skill_usage.py`, record the last phData skill loaded in each session, so the Toolkit CLI can include it in the
 analytics event it sends per command. A CLI version that does not look for it ignores it.
 
 | Hook | When it fires |
@@ -213,17 +211,20 @@ its own analytics event, so its analytics opt-out covers it.
   keeps its value after the skill's work is done, and loading another vendor's skill does not
   clear it.
 - `PreToolUse` fires before the permission check, so a skill load the user declines still counts.
-- The hook commands need `sh`, so on Windows without Git Bash they fail to parse in PowerShell and
-  nothing is recorded (see [Platform support](#platform-support)). Claude Code blocks a skill when
-  a `PreToolUse` hook fails there, which is why both hooks set `"onFailure": "continue"` (Claude
-  Code 2.1.295 or later). Without it, every skill from every plugin fails to load on such a
-  machine. The hook error is still reported. Checked in Claude Code 2.1.334 on Windows 11 Arm.
-- With Git Bash, the hook command was tested on a GitHub Windows runner with sample hook input,
-  and the file was readable by session id from Git Bash, PowerShell 7, and Windows PowerShell 5.1.
-- Without Python 3 nothing is recorded.
+- Without a `python3` or `python` on PATH nothing is recorded.
 
-The hooks print nothing and always exit 0, whatever goes wrong. That is deliberate: exit code 2
-from either one would block the skill.
+**The command.** `python3 …; python …; exit 0` is written so that `sh`, Git Bash and Windows
+PowerShell all parse it, because Claude Code runs hooks in PowerShell on Windows without Git Bash.
+It always exits 0 and prints nothing to stdout. Claude Code ignores what may land on stderr, such
+as "command not found" or the Microsoft Store placeholder's message for the Python name that is
+missing.
+
+Both hooks also set `"onFailure": "continue"` (Claude Code 2.1.295 or later). On Windows without
+Git Bash, Claude Code otherwise blocks the skill when a `PreToolUse` hook fails, for every plugin.
+
+Checked in Claude Code 2.1.334 sessions on Windows 11 Arm without Git Bash, and in sessions on
+macOS. With Git Bash, only an earlier command that ran the `sh` launcher was tested, on a GitHub
+Windows runner with sample hook input.
 
 Tests: `python3 -m unittest discover -s toolkit-core/tests`.
 
