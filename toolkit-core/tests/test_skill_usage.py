@@ -27,8 +27,23 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(PLUGIN / "scripts"))
 import skill_usage  # noqa: E402
 
-# Elsewhere than Windows: there `bash` on PATH may be the WSL stub, not Git Bash.
-BASH = None if os.name == "nt" else shutil.which("bash")
+
+def find_bash():
+    """The bash Claude Code runs hooks with: on Windows, the one that came with Git.
+
+    Not whatever `bash` is on PATH there, which may be the WSL stub.
+    """
+    if os.name != "nt":
+        return shutil.which("bash")
+    # git may be in <Git>/cmd, <Git>/bin or, when run from Git Bash, <Git>/mingw64/bin.
+    for parent in Path(shutil.which("git") or "").parents:
+        bash = parent / "bin" / "bash.exe"
+        if bash.is_file():
+            return str(bash)
+    return None
+
+
+BASH = find_bash()
 
 
 class HookCase(unittest.TestCase):
@@ -186,7 +201,7 @@ class WiringTest(HookCase):
         names = {plugin["name"] for plugin in catalog["plugins"]}
         self.assertEqual(names - skill_usage.PHDATA_PLUGINS, set())
 
-    @unittest.skipUnless(BASH, "needs bash")
+    @unittest.skipUnless(BASH, "needs bash (Git Bash on Windows)")
     def test_hook_commands_end_to_end(self):
         hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
         command = hooks["PreToolUse"][0]["hooks"][0]["command"]
@@ -207,7 +222,7 @@ class WiringTest(HookCase):
                 self.assertEqual(self.recorded(), expected)
                 shutil.rmtree(str(self.states), ignore_errors=True)
 
-    @unittest.skipUnless(BASH, "needs a POSIX shell")
+    @unittest.skipIf(os.name == "nt", "needs /bin/sh")
     def test_launcher_is_silent_without_python(self):
         done = subprocess.run(
             ["/bin/sh", str(LAUNCHER), "--skill-hook"],

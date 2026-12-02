@@ -120,7 +120,7 @@ called. On Windows, where it does not run, invoke `python toolkit_check.py` (or
 | `scripts/toolkit-check` (sh launcher) | yes | yes | no — use `toolkit-check.cmd` |
 | `scripts/toolkit-check.cmd` (Windows launcher) | n/a | n/a | yes |
 | The `SessionStart` hook | yes | yes | needs one settings entry, below |
-| The skill usage hooks | yes | expected, not tested | no |
+| The skill usage hooks | yes | yes, tested outside Claude Code (see below) | no |
 
 The Python is portable by construction: standard library only, `pathlib` for every path, no
 POSIX-only modules, and the Windows batch launcher (`toolkit.bat`) is recognized alongside the
@@ -214,8 +214,11 @@ its own analytics event, so its analytics opt-out covers it.
   clear it.
 - `PreToolUse` fires before the permission check, so a skill load the user declines still counts.
 - The hook commands need `sh`, so on Windows without Git Bash they cannot run and nothing is
-  recorded (see [Platform support](#platform-support)). With Git Bash, the toolkit can find the
-  file from Bash and PowerShell commands alike.
+  recorded (see [Platform support](#platform-support)). PowerShell fails to parse the command and
+  exits 1, which does not block the skill but may show as a hook error.
+- With Git Bash, the hook command was tested on a GitHub Windows runner with sample hook input,
+  and the file was readable by session id from Git Bash, PowerShell 7, and Windows PowerShell 5.1.
+  It has not been tested in a Claude Code session on Windows.
 - Without Python 3 nothing is recorded.
 
 The hooks print nothing and always exit 0, whatever goes wrong. That is deliberate: exit code 2
