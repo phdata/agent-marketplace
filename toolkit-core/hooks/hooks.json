@@ -6,11 +6,6 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolkit-check\" --hook"
-          },
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/toolkit-check\" --skill-hook 2>/dev/null || true",
-            "timeout": 10
           }
         ]
       }

@@ -120,7 +120,7 @@ called. On Windows, where it does not run, invoke `python toolkit_check.py` (or
 | `scripts/toolkit-check` (sh launcher) | yes | yes | no — use `toolkit-check.cmd` |
 | `scripts/toolkit-check.cmd` (Windows launcher) | n/a | n/a | yes |
 | The `SessionStart` hook | yes | yes | needs one settings entry, below |
-| The `TOOLKIT_PLUGIN_SKILL` hooks | yes | expected, not tested | no |
+| The skill usage hooks | yes | expected, not tested | no |
 
 The Python is portable by construction: standard library only, `pathlib` for every path, no
 POSIX-only modules, and the Windows batch launcher (`toolkit.bat`) is recognized alongside the
@@ -172,25 +172,37 @@ binary is missing, and always exits 0 so it never blocks a session. A missing Py
 an advisory, not a failure: the Toolkit CLI is a JVM application, so `toolkit` commands still
 work even when none of the plugins' scripts can run.
 
-## `TOOLKIT_PLUGIN_SKILL`: which skill led to a command
+## Skill usage: which skill led to a command
 
-Three more hooks, all calling `toolkit-check --skill-hook` (which runs
-`scripts/skill_usage.py`), make the last phData skill loaded in the session available to every
-Bash command Claude runs, as `TOOLKIT_PLUGIN_SKILL=toolkit-datagen:generate`. It exists so the
-Toolkit CLI can include the value in the analytics event it sends per command; a CLI version
-that does not read the variable ignores it.
+Two more hooks, both calling `toolkit-check --skill-hook` (which runs `scripts/skill_usage.py`),
+record the last phData skill loaded in each session, so the Toolkit CLI can include it in the
+analytics event it sends per command. A CLI version that does not look for it ignores it.
 
-| Hook | What it does |
+| Hook | When it fires |
 |---|---|
-| `SessionStart` | appends one line to `$CLAUDE_ENV_FILE` that reads this session's state file before each Bash call |
-| `PreToolUse` on `Skill` | Claude loaded a skill: writes its name to the state file |
-| `UserPromptExpansion` | the user typed `/plugin:skill`, which does not go through the `Skill` tool: same |
+| `PreToolUse` on `Skill` | Claude loads a skill |
+| `UserPromptExpansion` | the user types `/plugin:skill`, which does not go through the `Skill` tool |
 
-**What is recorded.** The `plugin:skill` name, and only for this marketplace's own plugins — an
-explicit list in `skill_usage.py`, which a new plugin must be added to (a unit test fails
-otherwise). Other vendors' skill names, skill arguments, and prompt text are never written. The
-state is one small file per session under the plugin's data directory
-(`CLAUDE_PLUGIN_DATA`, or a per-user temp directory where that is not set), pruned after 30 days.
+**The contract with the toolkit.** The hooks write one file per session:
+
+```
+~/.toolkit/agent-sessions/<session id>.skill      containing e.g. toolkit-datagen:generate
+```
+
+The content is the bare `plugin:skill` name in ASCII, with no trailing newline. Claude Code gives
+every Bash and PowerShell command the session id as `CLAUDE_CODE_SESSION_ID`, the same id the
+hooks receive, so the toolkit finds its session's file without any variable of ours. No file
+means no phData skill has been loaded.
+
+It is a file because a hook cannot change the environment of later commands. The one route Claude
+Code offers, `CLAUDE_ENV_FILE`, is fixed at session start, and a line there that re-reads a file
+on every call makes PowerShell commands lose every variable that any hook persisted. These hooks
+never write to it.
+
+**What is recorded.** Only this marketplace's own plugins — an explicit list in `skill_usage.py`,
+which a new plugin must be added to (a unit test fails otherwise). Other vendors' skill names,
+skill arguments, and prompt text are never written. Files are pruned 30 days after their last
+update.
 
 **Nothing is sent from here.** The hooks make no network calls. The toolkit sends the value with
 its own analytics event, so its analytics opt-out covers it.
@@ -201,14 +213,13 @@ its own analytics event, so its analytics opt-out covers it.
   keeps its value after the skill's work is done, and loading another vendor's skill does not
   clear it.
 - `PreToolUse` fires before the permission check, so a skill load the user declines still counts.
-- It is empty, not unset, until a phData skill is loaded. Treat the two the same.
-- Only Bash gets it. Claude Code does not source the env file for PowerShell, so the variable is
-  missing there, and on Windows without Git Bash these hooks cannot run at all (see
-  [Platform support](#platform-support)): they report a non-blocking error instead.
-- Without Python 3 the variable stays empty.
+- The hook commands need `sh`, so on Windows without Git Bash they cannot run and nothing is
+  recorded (see [Platform support](#platform-support)). With Git Bash, the toolkit can find the
+  file from Bash and PowerShell commands alike.
+- Without Python 3 nothing is recorded.
 
 The hooks print nothing and always exit 0, whatever goes wrong. That is deliberate: exit code 2
-from a `PreToolUse` or `UserPromptExpansion` hook would block the skill.
+from either one would block the skill.
 
 Tests: `python3 -m unittest discover -s toolkit-core/tests`.
 

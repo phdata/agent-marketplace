@@ -1,25 +1,33 @@
 #!/usr/bin/env python3
 """
-skill_usage.py - hook handler that exposes the last-loaded phData skill to Bash commands.
+skill_usage.py - hook handler that records the last-loaded phData skill of a session.
 
-Makes TOOLKIT_PLUGIN_SKILL (for example `toolkit-datagen:generate`) available to every Bash
-command Claude runs, so the Toolkit CLI can tell which plugin skill led to a command. Not
-meant to be run by hand: Claude Code calls it, through `toolkit-check --skill-hook`, with the
-hook's JSON on stdin.
+Writes the skill's name (for example `toolkit-datagen:generate`) to
 
-    SessionStart         appends one line to $CLAUDE_ENV_FILE, which Claude Code runs before
-                         every Bash call. The line reads this session's state file each time,
-                         which is what lets the value change mid-session: later hooks are not
-                         given CLAUDE_ENV_FILE.
-    PreToolUse (Skill)   Claude loaded a skill: writes its name to the state file.
-    UserPromptExpansion  the user typed /plugin:skill, which bypasses PreToolUse: same.
+    ~/.toolkit/agent-sessions/<session id>.skill
+
+where the Toolkit CLI can look it up, so it can tell which plugin skill led to a command.
+Claude Code gives every Bash and PowerShell command the same session id, as
+CLAUDE_CODE_SESSION_ID. The path and the content are a contract with the toolkit: change them
+on both sides or not at all.
+
+Not meant to be run by hand: Claude Code calls it, through `toolkit-check --skill-hook`, with
+the hook's JSON on stdin.
+
+    PreToolUse (Skill)   Claude loaded a skill.
+    UserPromptExpansion  the user typed /plugin:skill, which bypasses PreToolUse.
+
+Why a file and not an environment variable: a hook cannot change the environment of later
+commands, and the one route Claude Code offers, CLAUDE_ENV_FILE, is fixed at session start. A
+line there that re-reads a file on every call works in Bash, but makes PowerShell commands lose
+every variable that any hook persisted.
 
 What is recorded: `plugin:skill`, only when the plugin is one of PHDATA_PLUGINS. Other
 vendors' skill names, arguments, and prompt text are never written. Nothing here touches the
 network; the toolkit sends the value with its own analytics, so its opt-out applies.
 
-Never prints and always exits 0. Exit code 2 from a PreToolUse or UserPromptExpansion hook
-BLOCKS the tool call or prompt, and tracking usage is never worth that.
+Never prints and always exits 0. Exit code 2 from either hook BLOCKS the tool call or prompt,
+and tracking usage is never worth that.
 
 Python 3 standard library only.
 """
@@ -27,13 +35,9 @@ Python 3 standard library only.
 import json
 import os
 import re
-import shlex
 import sys
-import tempfile
 import time
 from pathlib import Path
-
-ENV_NAME = "TOOLKIT_PLUGIN_SKILL"
 
 # This marketplace's plugins. Add a new plugin here when it is added to marketplace.json;
 # tests/test_skill_usage.py fails if one is missing.
@@ -51,7 +55,7 @@ PHDATA_PLUGINS = frozenset(
     )
 )
 
-SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 # The session id becomes a file name, so it must not be able to leave the directory.
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -70,12 +74,8 @@ def phdata_skill(name):
 
 
 def state_dir():
-    """The plugin's own data directory, or a per-user temp one where that is not provided."""
-    data = os.environ.get("CLAUDE_PLUGIN_DATA")
-    if data:
-        return Path(data) / "skill-usage"
-    user = os.getuid() if hasattr(os, "getuid") else "user"
-    return Path(tempfile.gettempdir()) / "phdata-toolkit-core-{}".format(user)
+    """Inside the toolkit's own per-user directory, which is where the toolkit looks."""
+    return Path.home() / ".toolkit" / "agent-sessions"
 
 
 def state_file(session_id):
@@ -83,18 +83,6 @@ def state_file(session_id):
     if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
         return None
     return state_dir() / (session_id + STATE_SUFFIX)
-
-
-def export_line(state):
-    """The shell line that re-reads the state file before each Bash call.
-
-    Forward slashes, because on Windows it is Git Bash that runs this. The value is
-    overwritten even when the file is missing, so that a Claude session started from another
-    one's Bash call does not inherit the outer session's skill.
-    """
-    return 'export {}="$(cat {} 2>/dev/null)"'.format(
-        ENV_NAME, shlex.quote(state.as_posix())
-    )
 
 
 def prune(directory):
@@ -108,26 +96,8 @@ def prune(directory):
             pass
 
 
-def install_export(state):
-    """Append the export to $CLAUDE_ENV_FILE, which other plugins' hooks also write to."""
-    env_file = os.environ.get("CLAUDE_ENV_FILE")
-    if not env_file:
-        return
-    line = export_line(state).encode("utf-8")
-    path = Path(env_file)
-    existing = path.read_bytes() if path.exists() else b""
-    if line in existing.splitlines():  # a resumed or compacted session
-        return
-    # Bytes, not text: text mode on Windows would end the line with CRLF and bash would
-    # take the CR as part of the command. The leading newline guards against an earlier
-    # writer that left its last line unterminated.
-    lead = b"\n" if existing and not existing.endswith(b"\n") else b""
-    with open(str(path), "ab") as handle:
-        handle.write(lead + line + b"\n")
-
-
 def record(state, skill):
-    """Replace the state file in one step, so a concurrent Bash call never reads half."""
+    """Replace the state file in one step, so a concurrent command never reads half."""
     state.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     partial = state.with_name("{}.{}.tmp".format(state.name, os.getpid()))
     try:
@@ -144,11 +114,6 @@ def handle(event):
         return
 
     name = event.get("hook_event_name")
-    if name == "SessionStart":
-        install_export(state)
-        prune(state.parent)
-        return
-
     skill = None
     if name == "PreToolUse" and event.get("tool_name") == "Skill":
         skill = phdata_skill((event.get("tool_input") or {}).get("skill"))
@@ -156,6 +121,7 @@ def handle(event):
         skill = phdata_skill(event.get("command_name"))
     if skill:
         record(state, skill)
+        prune(state.parent)
 
 
 def main():
