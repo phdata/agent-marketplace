@@ -119,7 +119,7 @@ called. On Windows, where it does not run, invoke `python toolkit_check.py` (or
 | `scripts/toolkit-check` (sh launcher) | yes | yes | no — use `toolkit-check.cmd` |
 | `scripts/toolkit-check.cmd` (Windows launcher) | n/a | n/a | yes |
 | The `SessionStart` hook | yes | yes | needs one settings entry, below |
-| The skill usage hooks | yes | yes, tested outside Claude Code (see below) | yes |
+| The skill usage hooks | yes | yes | yes |
 
 The Python is portable by construction: standard library only, `pathlib` for every path, no
 POSIX-only modules, and the Windows batch launcher (`toolkit.bat`) is recognized alongside the
@@ -222,9 +222,8 @@ missing.
 Both hooks also set `"onFailure": "continue"` (Claude Code 2.1.295 or later). On Windows without
 Git Bash, Claude Code otherwise blocks the skill when a `PreToolUse` hook fails, for every plugin.
 
-Checked in Claude Code 2.1.334 sessions on Windows 11 Arm without Git Bash, and in sessions on
-macOS. With Git Bash, only an earlier command that ran the `sh` launcher was tested, on a GitHub
-Windows runner with sample hook input.
+Checked in Claude Code sessions on macOS, and on Windows 11 Arm (2.1.334) both with and without Git
+Bash, where Bash and PowerShell commands read the same file.
 
 Tests: `python3 -m unittest discover -s toolkit-core/tests`.
 
