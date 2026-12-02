@@ -213,12 +213,13 @@ its own analytics event, so its analytics opt-out covers it.
   keeps its value after the skill's work is done, and loading another vendor's skill does not
   clear it.
 - `PreToolUse` fires before the permission check, so a skill load the user declines still counts.
-- The hook commands need `sh`, so on Windows without Git Bash they cannot run and nothing is
-  recorded (see [Platform support](#platform-support)). PowerShell fails to parse the command and
-  exits 1, which does not block the skill but may show as a hook error.
+- The hook commands need `sh`, so on Windows without Git Bash they fail to parse in PowerShell and
+  nothing is recorded (see [Platform support](#platform-support)). Claude Code blocks a skill when
+  a `PreToolUse` hook fails there, which is why both hooks set `"onFailure": "continue"` (Claude
+  Code 2.1.295 or later). Without it, every skill from every plugin fails to load on such a
+  machine. The hook error is still reported. Checked in Claude Code 2.1.334 on Windows 11 Arm.
 - With Git Bash, the hook command was tested on a GitHub Windows runner with sample hook input,
   and the file was readable by session id from Git Bash, PowerShell 7, and Windows PowerShell 5.1.
-  It has not been tested in a Claude Code session on Windows.
 - Without Python 3 nothing is recorded.
 
 The hooks print nothing and always exit 0, whatever goes wrong. That is deliberate: exit code 2

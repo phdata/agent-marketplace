@@ -201,6 +201,16 @@ class WiringTest(HookCase):
         names = {plugin["name"] for plugin in catalog["plugins"]}
         self.assertEqual(names - skill_usage.PHDATA_PLUGINS, set())
 
+    def test_a_failing_hook_never_blocks(self):
+        # On Windows without Git Bash, Claude Code runs these in PowerShell, where they cannot
+        # parse, and a failed PreToolUse hook blocks EVERY skill unless it says otherwise.
+        hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
+        for event in ("PreToolUse", "UserPromptExpansion"):
+            for group in hooks[event]:
+                for hook in group["hooks"]:
+                    with self.subTest(event=event):
+                        self.assertEqual(hook.get("onFailure"), "continue")
+
     @unittest.skipUnless(BASH, "needs bash (Git Bash on Windows)")
     def test_hook_commands_end_to_end(self):
         hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
