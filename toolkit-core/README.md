@@ -96,7 +96,8 @@ never runs `toolkit auth` (credentials are the user's to enter).
 `scripts/toolkit-check` is a ~60-line POSIX `sh` script, with `scripts/toolkit-check.cmd` as
 its `cmd` twin for Windows. They are the only things here that are not Python. It exists because of one unavoidable gap: **you cannot run a Python script to find out
 whether Python is installed.** It holds no logic — it resolves an interpreter (`python3`, then
-`python`, then `py -3`) and hands every argument straight to `toolkit_check.py`.
+`python`, then `py -3`) and hands every argument straight to `toolkit_check.py` (or, for the
+`--skill-hook` mode only hooks use, runs `skill_usage.py`).
 
 When no Python 3 is found it reports that itself, in the same `fail:`/`hint:` contract, and exits
 15:
@@ -119,6 +120,7 @@ called. On Windows, where it does not run, invoke `python toolkit_check.py` (or
 | `scripts/toolkit-check` (sh launcher) | yes | yes | no — use `toolkit-check.cmd` |
 | `scripts/toolkit-check.cmd` (Windows launcher) | n/a | n/a | yes |
 | The `SessionStart` hook | yes | yes | needs one settings entry, below |
+| The `TOOLKIT_PLUGIN_SKILL` hooks | yes | expected, not tested | no |
 
 The Python is portable by construction: standard library only, `pathlib` for every path, no
 POSIX-only modules, and the Windows batch launcher (`toolkit.bat`) is recognized alongside the
@@ -169,6 +171,46 @@ in this plugin and in every dependent plugin learn both — adds a short advisor
 binary is missing, and always exits 0 so it never blocks a session. A missing Python is likewise
 an advisory, not a failure: the Toolkit CLI is a JVM application, so `toolkit` commands still
 work even when none of the plugins' scripts can run.
+
+## `TOOLKIT_PLUGIN_SKILL`: which skill led to a command
+
+Three more hooks, all calling `toolkit-check --skill-hook` (which runs
+`scripts/skill_usage.py`), make the last phData skill loaded in the session available to every
+Bash command Claude runs, as `TOOLKIT_PLUGIN_SKILL=toolkit-datagen:generate`. It exists so the
+Toolkit CLI can include the value in the analytics event it sends per command; a CLI version
+that does not read the variable ignores it.
+
+| Hook | What it does |
+|---|---|
+| `SessionStart` | appends one line to `$CLAUDE_ENV_FILE` that reads this session's state file before each Bash call |
+| `PreToolUse` on `Skill` | Claude loaded a skill: writes its name to the state file |
+| `UserPromptExpansion` | the user typed `/plugin:skill`, which does not go through the `Skill` tool: same |
+
+**What is recorded.** The `plugin:skill` name, and only for this marketplace's own plugins — an
+explicit list in `skill_usage.py`, which a new plugin must be added to (a unit test fails
+otherwise). Other vendors' skill names, skill arguments, and prompt text are never written. The
+state is one small file per session under the plugin's data directory
+(`CLAUDE_PLUGIN_DATA`, or a per-user temp directory where that is not set), pruned after 30 days.
+
+**Nothing is sent from here.** The hooks make no network calls. The toolkit sends the value with
+its own analytics event, so its analytics opt-out covers it.
+
+**Limits.**
+
+- It means "last phData skill loaded in this session", not "this skill issued the command". It
+  keeps its value after the skill's work is done, and loading another vendor's skill does not
+  clear it.
+- `PreToolUse` fires before the permission check, so a skill load the user declines still counts.
+- It is empty, not unset, until a phData skill is loaded. Treat the two the same.
+- Only Bash gets it. Claude Code does not source the env file for PowerShell, so the variable is
+  missing there, and on Windows without Git Bash these hooks cannot run at all (see
+  [Platform support](#platform-support)): they report a non-blocking error instead.
+- Without Python 3 the variable stays empty.
+
+The hooks print nothing and always exit 0, whatever goes wrong. That is deliberate: exit code 2
+from a `PreToolUse` or `UserPromptExpansion` hook would block the skill.
+
+Tests: `python3 -m unittest discover -s toolkit-core/tests`.
 
 ## Prerequisites
 
