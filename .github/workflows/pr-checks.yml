@@ -1,0 +1,93 @@
+# Cheap, deterministic checks on every pull request: no API key, no LLM, nothing that can flake.
+#
+# The plugin eval suites (<plugin>/evals/) are deliberately NOT run here. They need an Anthropic
+# API key, cost a few dollars per plugin per run, and their LLM-judged graders vary run to run.
+# Run them locally before asking for review; each suite's evals/README.md has the command.
+name: PR checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same PR supersedes the run in progress.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so a validator release cannot turn a green PR red overnight; bump it deliberately.
+  CLAUDE_CODE_VERSION: "2.1.323"
+  DISABLE_AUTOUPDATER: "1"
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+
+jobs:
+  validate:
+    name: Validate plugins and marketplace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Claude Code
+        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      # --strict turns warnings into failures. Without it a SKILL.md with broken frontmatter
+      # (so the skill never registers) passes with only a warning.
+      - name: claude plugin validate --strict (every plugin, then the marketplace)
+        run: |
+          status=0
+          for dir in $(python3 -c "import json; print(' '.join(p['source'] for p in json.load(open('.claude-plugin/marketplace.json'))['plugins']))") .; do
+            echo "::group::validate $dir"
+            claude plugin validate --strict "$dir" || { echo "::error::claude plugin validate --strict failed for $dir"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
+
+      # Cross-plugin checks validate cannot make one plugin at a time: dependency ranges against
+      # current versions, orphaned plugin directories, top-level bin/, README install lines.
+      - name: Marketplace consistency
+        run: python3 .github/scripts/check_marketplace.py
+
+  script-tests:
+    name: Script tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Plugin scripts must run on Windows too (cp1252 consoles, `python` not `python3`), under
+        # the oldest supported Python and the current one. The oldest leg pins ubuntu-24.04:
+        # actions/python-versions builds nothing below 3.10 for Ubuntu 26.04, which is what
+        # ubuntu-latest resolves to now, so 3.9 there fails in setup-python before any test runs.
+        include:
+          - { os: ubuntu-24.04, python: "3.9" }
+          - { os: windows-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.x" }
+          - { os: windows-latest, python: "3.x" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # Every <plugin>/tests directory is a standard-library unittest suite.
+      - name: Run each plugin's tests
+        shell: bash
+        run: |
+          found=0
+          status=0
+          for tests in */tests; do
+            [ -d "$tests" ] || continue
+            found=1
+            echo "::group::$tests"
+            python -m unittest discover -s "$tests" -v || status=1
+            echo "::endgroup::"
+          done
+          [ "$found" = 1 ] || echo "no <plugin>/tests directories found"
+          exit $status

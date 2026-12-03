@@ -1,0 +1,9 @@
+{
+  "name": "snowflake-iceberg-design",
+  "description": "Design Snowflake-managed Apache Iceberg tables for data migrating out of a legacy database: profile the legacy tables with ds profile plus time-grain metrics, size them, then recommend each table's layout (PARTITION BY transform, CLUSTER BY, or neither, a permanent choice in Snowflake), target file size and Iceberg-safe column types, with the evidence behind each choice and ready-to-run CREATE ICEBERG TABLE DDL. Oracle, SQL Server, Teradata, Db2, Netezza, PostgreSQL, Redshift, Vertica, Snowflake and SQLite sources; no LLM or agent license.",
+  "version": "0.1.0",
+  "author": { "name": "phData" },
+  "dependencies": [
+    { "name": "toolkit-core", "version": "^0.3.1" }
+  ]
+}

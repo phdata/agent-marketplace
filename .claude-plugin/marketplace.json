@@ -1,7 +1,10 @@
 {
   "name": "phdata",
   "description": "phData's catalog of coding-agent extensions: plugins packaging phData Toolkit CLI workflows (setup, datasource connection, pipeline generation, synthetic data, and migration from Informatica, stored procedures and Alteryx) as skills, preflight scripts, and hooks.",
-  "owner": { "name": "phData", "url": "https://github.com/phdata" },
+  "owner": {
+    "name": "phData",
+    "url": "https://github.com/phdata"
+  },
   "plugins": [
     {
       "name": "toolkit-core",
@@ -42,6 +45,11 @@
       "name": "alteryx-etl-conversion",
       "source": "./alteryx-etl-conversion",
       "description": "Convert Alteryx Designer workflows (.yxmd) and analytic apps (.yxwz) into Snowflake pipelines via agent etl-extract --etl-platform=alteryx, which inlines .yxmc macros and walks back from each Output tool, then discovery with a grouped human-review queue that agents can pre-answer from the workflow, and pipeline-build. One pass over the corpus: there is no Alteryx assessment or migration plan"
+    },
+    {
+      "name": "snowflake-iceberg-design",
+      "source": "./snowflake-iceberg-design",
+      "description": "Design Snowflake-managed Iceberg tables for data migrating out of a legacy database: profile with ds profile plus time-grain metrics, size each table, then recommend PARTITION BY, CLUSTER BY or neither (a permanent choice in Snowflake), target file size and Iceberg-safe types, with evidence and CREATE ICEBERG TABLE DDL; no LLM required"
     }
   ]
 }

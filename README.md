@@ -16,6 +16,7 @@ so engineering repos don't each carry their own `.claude/skills/`.
 | [informatica-etl-conversion](informatica-etl-conversion/) | Convert Informatica PowerCenter mappings into Snowflake or Databricks pipelines: `agent etl-extract` behind a dry-run cost gate, discovery with a grouped human-review queue, and pipeline-build — one migration-plan group at a time, or a small corpus in a single pass. |
 | [procedure-etl-conversion](procedure-etl-conversion/) | Convert SQL Server (T-SQL), Oracle (PL/SQL) and Amazon Redshift (PL/pgSQL) stored-procedure ETL into Snowflake pipelines: `agent etl-extract --etl-platform=procedure` parses and dialect-translates each procedure **deterministically, with no LLM**, then discovery with a grouped review queue and pipeline-build. Snowflake target only. |
 | [alteryx-etl-conversion](alteryx-etl-conversion/) | Convert Alteryx Designer workflows (`.yxmd`) and analytic apps (`.yxwz`) into Snowflake pipelines: `agent etl-extract --etl-platform=alteryx` inlines the `.yxmc` macros and walks back from each Output tool, then discovery with a grouped review queue and pipeline-build. One pass over the corpus — there is no Alteryx assessment or migration plan. |
+| [snowflake-iceberg-design](snowflake-iceberg-design/) | Design Snowflake-managed Iceberg tables for data leaving a legacy database: `ds profile` with time-grain metrics, a sizing pass, then per-table `PARTITION BY` / `CLUSTER BY` / neither — permanent alternatives in Snowflake, so partitioning is confirmed table by table — plus target file size, Iceberg-safe column types, a report and `CREATE ICEBERG TABLE` DDL. No LLM or agent license. |
 
 The plugins split along the line where the cost does. **Assessment** —
 `sql-migration-assessment` for databases and SQL scripts, `informatica-assessment` for a
@@ -51,10 +52,12 @@ Inside Claude Code:
 /plugin install informatica-etl-conversion@phdata
 /plugin install procedure-etl-conversion@phdata
 /plugin install alteryx-etl-conversion@phdata
+/plugin install snowflake-iceberg-design@phdata
 ```
 
 Dependencies install automatically from this marketplace: `toolkit-pipeline`,
-`toolkit-datagen`, `sql-migration-assessment` and `informatica-assessment` each pull in
+`toolkit-datagen`, `sql-migration-assessment`, `informatica-assessment` and
+`snowflake-iceberg-design` each pull in
 `toolkit-core`, and
 `informatica-etl-conversion`, `procedure-etl-conversion` and `alteryx-etl-conversion` each pull in
 `toolkit-core` and `toolkit-pipeline`.
@@ -76,6 +79,7 @@ cortex plugin install github:phdata/agent-marketplace/informatica-assessment
 cortex plugin install github:phdata/agent-marketplace/informatica-etl-conversion
 cortex plugin install github:phdata/agent-marketplace/procedure-etl-conversion
 cortex plugin install github:phdata/agent-marketplace/alteryx-etl-conversion
+cortex plugin install github:phdata/agent-marketplace/snowflake-iceberg-design
 ```
 
 Notes:
@@ -107,6 +111,24 @@ also need an auth token (`toolkit auth`); some features are license-tiered (free
   not on PATH, and `${CLAUDE_PLUGIN_ROOT}` resolves only in hook commands — never in the Bash
   tool — so a skill must be told the absolute path. `toolkit-core`'s SessionStart hook prints
   its scripts' paths into every session for exactly this reason.
-- Run `claude plugin validate <plugin-dir>` before opening a PR.
+- Every pull request runs [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
+  It needs no API key, and any one of these failing fails the PR:
+  - `claude plugin validate --strict` on every plugin and on the marketplace. Strict, because a
+    SKILL.md with broken frontmatter is otherwise only a warning.
+  - [`.github/scripts/check_marketplace.py`](.github/scripts/check_marketplace.py). Every
+    dependency range must still resolve against the current versions, so bumping a plugin past
+    its dependents' ranges fails here. It also flags plugin directories missing from the
+    marketplace, a top-level `bin/`, and plugins with no install line in this README.
+  - Each `<plugin>/tests/` directory, run as a standard-library `unittest` suite on Linux and
+    Windows, under Python 3.9 and the current Python.
+
+  Run the same checks locally before opening a PR:
+  `claude plugin validate --strict <plugin-dir>`, then
+  `python3 .github/scripts/check_marketplace.py`, then
+  `python3 -m unittest discover -s <plugin-dir>/tests`.
+- **Eval suites run locally, not in CI.** A `<plugin>/evals/` suite needs an API key, costs a few
+  dollars per run, and is graded partly by an LLM judge that varies from run to run. Run it
+  before asking for review when a change touches skills; the suite's `evals/README.md` has the
+  command, including the step that strips the plugin's dependencies first.
 - Local development: `claude --plugin-dir ./<plugin-dir>`, then `/reload-plugins` to pick up edits.
 - Releases are git tags of the form `<plugin-name>--v<version>`, pushed with `claude plugin tag --push`.
