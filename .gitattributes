@@ -1,6 +1,9 @@
 # Batch files must keep CRLF: cmd.exe mishandles `goto` in LF-only .cmd files, and
-# scripts/toolkit-check.cmd is label-driven.
-*.cmd text eol=crlf
+# scripts/toolkit-check.cmd is label-driven. `-text` stores the CRLF bytes as committed,
+# so plugin installs (which copy the stored blob, not a checkout) get CRLF too. An
+# `eol=crlf` rule would store LF and only convert on checkout.
+*.cmd -text
+*.bat -text
 
 # Everything else stays LF, including the POSIX sh launcher, which a CRLF checkout would
 # break with "bad interpreter".
