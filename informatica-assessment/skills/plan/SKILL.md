@@ -40,7 +40,7 @@ toolkit migration plan legacy_dw \
 ```
 
 Writes `migration-plan/legacy_dw/plan.txt`, `migration-plan/legacy_dw/inventory.csv`, and a
-JSON snapshot under `tools/migration/snapshots/migration-plan/`.
+JSON snapshot under `tools/<tool>/snapshots/migration-plan/`.
 
 ## Step 2 — review from the artifacts, not the console
 

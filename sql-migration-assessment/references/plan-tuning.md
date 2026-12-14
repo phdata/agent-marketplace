@@ -6,7 +6,7 @@
 |---|---|
 | `migration-plan/<ds>/plan.txt` | Human rendering — the file to read with the user |
 | `migration-plan/<ds>/inventory.csv` | One row per object; for spreadsheets and stakeholder hand-offs |
-| `tools/migration/snapshots/migration-plan/<ts>_<ds>.json` | Structured snapshot — the machine-readable source |
+| `tools/<tool>/snapshots/migration-plan/<ts>_<ds>.json` | Structured snapshot — the machine-readable source |
 
 `toolkit migration show <ds>:migration-plan:latest` **fails** on any plan containing Informatica
 or SSIS processes (`Unrecognized field "componentCount"`, all formats). A plan of SQL-only
@@ -14,7 +14,7 @@ processes round-trips fine, since `etlStats` is null on those — but `scripts/p
 snapshot JSON off disk either way, and starts no JVM:
 
 ```bash
-SNAP=$(ls -1 tools/migration/snapshots/migration-plan/*_<ds>.json | sort | tail -1)
+SNAP=$(ls -1 tools/*/snapshots/migration-plan/*_<ds>.json | sort | tail -1)
 ```
 
 Snapshot shape:

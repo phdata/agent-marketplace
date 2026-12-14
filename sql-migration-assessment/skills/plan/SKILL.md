@@ -40,7 +40,7 @@ toolkit migration plan <ds> \
 ```
 
 Writes `migration-plan/<ds>/plan.txt`, `migration-plan/<ds>/inventory.csv`, and a JSON snapshot
-under `tools/migration/snapshots/migration-plan/`. `-o` moves that output directory.
+under `tools/<tool>/snapshots/migration-plan/`. `-o` moves that output directory.
 
 To plan one mart rather than the estate, `--target <table>` scopes the whole plan to that table
 and everything it is transitively built from — repeatable, and it takes an `@file` for a long

@@ -34,7 +34,7 @@ A group with processes but none of a convertible kind is still real migration wo
 no processes at all is table-only. Both are easy to misreport as untouched, which is why `groups`
 prints the breakdown.
 
-Reads <project>/tools/migration/snapshots/migration-plan/<timestamp>_<datasource>.json directly,
+Reads <project>/tools/<tool>/snapshots/migration-plan/<timestamp>_<datasource>.json directly,
 rather than through `toolkit migration show <ds>:migration-plan:latest`. That command fails to
 deserialize any plan containing Informatica or SSIS processes (`Unrecognized field
 "componentCount"`, in every format) because the field is a computed getter with no constructor
@@ -83,9 +83,14 @@ def project_root():
 
 
 def latest_snapshot(datasource):
-    directory = project_root() / "tools" / "migration" / "snapshots" / "migration-plan"
+    # The toolkit files a snapshot under tools/<tool>/snapshots/<type>, and which tool owns
+    # migration-plan has moved between releases (it is 'ds' as of 0.122.0). Glob the tool
+    # segment rather than hardcoding it, so the script works either way.
+    root = project_root() / "tools"
+    directory = root / "*" / "snapshots" / "migration-plan"
     # Snapshot names are '<timestamp>_<datasource>.json', so a plain sort is newest-last.
-    candidates = sorted(directory.glob("*_{}.json".format(datasource)))
+    candidates = sorted(root.glob("*/snapshots/migration-plan/*_{}.json".format(datasource)),
+                        key=lambda p: p.name)
     if not candidates:
         sys.stderr.write("plan: no migration-plan snapshot for datasource '{}' under {}\n"
                          .format(datasource, directory))

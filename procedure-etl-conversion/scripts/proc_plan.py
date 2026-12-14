@@ -12,7 +12,7 @@ Usage (run with whichever Python 3 is on PATH - `python3` on macOS/Linux, `pytho
     python3 proc_plan.py snapshot  <datasource>                   path to the latest snapshot
     python3 proc_plan.py summary   <datasource>                   the plan's summary block
 
-Reads <project>/tools/migration/snapshots/migration-plan/<timestamp>_<datasource>.json directly,
+Reads <project>/tools/<tool>/snapshots/migration-plan/<timestamp>_<datasource>.json directly,
 rather than through `toolkit migration show <ds>:migration-plan:latest`. A plan holding only
 stored procedures would in fact round-trip through that command - `etlStats` is null on SQL-only
 processes, so the field that breaks it is never written - but the moment the same plan also holds
@@ -65,9 +65,14 @@ def project_root():
 
 
 def latest_snapshot(datasource):
-    directory = project_root() / "tools" / "migration" / "snapshots" / "migration-plan"
+    # The toolkit files a snapshot under tools/<tool>/snapshots/<type>, and which tool owns
+    # migration-plan has moved between releases (it is 'ds' as of 0.122.0). Glob the tool
+    # segment rather than hardcoding it, so the script works either way.
+    root = project_root() / "tools"
+    directory = root / "*" / "snapshots" / "migration-plan"
     # Snapshot names are '<timestamp>_<datasource>.json', so a plain sort is newest-last.
-    candidates = sorted(directory.glob("*_{}.json".format(datasource)))
+    candidates = sorted(root.glob("*/snapshots/migration-plan/*_{}.json".format(datasource)),
+                        key=lambda p: p.name)
     if not candidates:
         sys.stderr.write("proc_plan: no migration-plan snapshot for datasource '{}' under {}\n"
                          .format(datasource, directory))
