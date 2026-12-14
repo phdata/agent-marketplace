@@ -6,14 +6,14 @@
 |---|---|
 | `migration-plan/<ds>/plan.txt` | Human rendering — the file to read with the user |
 | `migration-plan/<ds>/inventory.csv` | One row per object; for spreadsheets and stakeholder hand-offs |
-| `tools/migration/snapshots/migration-plan/<ts>_<ds>.json` | Structured snapshot — the machine-readable source |
+| `tools/<tool>/snapshots/migration-plan/<ts>_<ds>.json` | Structured snapshot — the machine-readable source |
 
 `toolkit migration show <ds>:migration-plan:latest` currently **fails** on plans containing
 Informatica processes (`Unrecognized field "componentCount"`, all formats), so read the
 snapshot JSON straight off disk:
 
 ```bash
-SNAP=$(ls -1 tools/migration/snapshots/migration-plan/*_<ds>.json | sort | tail -1)
+SNAP=$(ls -1 tools/*/snapshots/migration-plan/*_<ds>.json | sort | tail -1)
 ```
 
 Snapshot shape:
