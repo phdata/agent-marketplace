@@ -37,7 +37,7 @@ Layered preflight. Levels are cumulative; the first failure stops the run and pr
 `hint:` line naming the fix.
 
 ```
-python3 toolkit_check.py [--level python|binary|project|datasource|connect] [--datasource NAME] [--quiet] [--hook] [--list-datasources]
+python3 toolkit_check.py [--level python|binary|project|datasource|connect] [--datasource NAME] [--quiet] [--hook] [--list-datasources] [--project-dir] [--toolkit-json PATH]
 ```
 
 | Exit | Meaning |
@@ -50,6 +50,7 @@ python3 toolkit_check.py [--level python|binary|project|datasource|connect] [--d
 | 13 | no datasource configured |
 | 14 | connectivity probe failed |
 | 15 | Python is missing or too old (see below) |
+| 16 | the installed toolkit release is outside the supported range in `toolkit.json` |
 
 Defaults to `--level datasource` — everything verifiable without the network. `--level connect`
 is opt-in because it runs `toolkit ds list`, which connection-tests datasources.
@@ -233,7 +234,14 @@ Tests: `python3 -m unittest discover -s toolkit-core/tests`.
 phData plugin's scripts are Python, so this is the one prerequisite shared across all of them;
 the SessionStart hook reports a missing or too-old interpreter.
 
-Java LTS 11/17/21/25 for the Toolkit CLI itself (the installers handle this — Homebrew manages it
-as a dependency) and a phData Toolkit auth token for most commands (`toolkit auth`); some
+The Toolkit CLI itself, a release in the range in [`toolkit.json`](toolkit.json) (today
+`>=0.122.0 <1.0.0`). From `--level binary` on, `toolkit_check.py` compares `toolkit --version`
+with that range: an older release fails with exit 16 and a hint to run `toolkit admin upgrade`, a
+newer one with exit 16 and a hint to update the plugins. A dev build prints a git hash instead of
+a version and only gets a `note:`. Other plugins can pass their own file with `--toolkit-json`.
+
+Java 17 or later for the CLI, 25 recommended (the official installers accept 17+; the Windows
+installer offers OpenJDK 25 when none is found, the Linux one only prints guidance, and Homebrew
+manages it as a dependency) and a phData Toolkit auth token for most commands (`toolkit auth`); some
 features are license-tiered (free vs pro). Install docs:
 https://toolkit.phdata.io/docs/toolkit-cli#installation

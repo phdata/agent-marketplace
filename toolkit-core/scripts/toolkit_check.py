@@ -6,6 +6,7 @@ Usage:
     python3 toolkit_check.py [--level python|binary|project|datasource|connect]
                              [--datasource NAME] [--quiet] [--hook]
                              [--list-datasources] [--project-dir]
+                             [--toolkit-json PATH]
 
 Levels are cumulative (python -> binary -> project -> datasource -> connect); the first
 failure stops the run. Default level: datasource - everything that can be verified without
@@ -23,6 +24,7 @@ Exit codes:
     15  Python itself is too old (the `toolkit-check` launcher also uses 15 when no
         Python 3 can be found at all - the one check this file cannot perform, since it
         needs an interpreter to run)
+    16  the installed toolkit release is outside the supported range in toolkit.json
 
 Output contract (machine-parsable, stable):
     ok <level>: <detail>
@@ -43,6 +45,15 @@ Modes:
                         is none). Starts no JVM and does not need the toolkit binary, so it is
                         the cheap way to resolve a path inside the project - the toolkit's own
                         docs under docs/toolkit/, say - from any working directory
+    --toolkit-json PATH the toolkit.json whose range the binary level checks; default: the one
+                        beside toolkit-core's own .claude-plugin/ directory
+
+Supported toolkit versions: from the binary level on, `toolkit --version` is compared with the
+range in toolkit.json ({"version": ">=0.122.0 <1.0.0"}, npm syntax, parsed by toolkit_range.py).
+A release below the range fails with exit 16 and a hint to run `toolkit admin upgrade`; one
+above it fails with exit 16 and a hint to update the phData plugins. A dev build prints a short
+git hash instead of a version, and an unrecognized version line cannot be compared: both get a
+note: line and the run goes on. A missing toolkit.json skips the comparison.
 
 Known limitation: the datasource level parses toolkit.conf textually. Datasources defined in
 HOCON include files, or declared entirely on one line, are not detected; define them in
@@ -60,12 +71,15 @@ Windows, macOS, and Linux.
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import toolkit_range
 
 # Windows consoles, and any redirected output, default to the locale encoding - cp1252 on
 # most Western installs - which cannot represent characters that routinely show up in the
@@ -89,8 +103,10 @@ EXIT_NO_PROJECT = 12
 EXIT_NO_DATASOURCE = 13
 EXIT_CONNECT = 14
 EXIT_PYTHON = 15
+EXIT_TOOLKIT_VERSION = 16
 
 CONF_NAME = "toolkit.conf"
+TOOLKIT_JSON = Path(__file__).resolve().parent.parent / "toolkit.json"
 INSTALL_DOCS = "https://toolkit.phdata.io/docs/toolkit-cli#installation"
 
 # A datasource name opening a block at depth 1: `name {`, `"name" {`, `name = {`.
@@ -247,7 +263,70 @@ def check_python(report):
     report.ok("python", "{} ({})".format(sys.executable or "python3", version))
 
 
-def check_binary(report):
+def read_supported_range(path):
+    """(range, problem): the "version" range in a toolkit.json; (None, None) when there is none."""
+    try:
+        with open(str(path), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError) as e:
+        return None, "cannot read {} ({})".format(path, e)
+    spec = data.get("version") if isinstance(data, dict) else None
+    problem = toolkit_range.range_problem(spec) if isinstance(spec, str) else \
+        'no "version" range string'
+    if problem:
+        return None, "{}: {}".format(path, problem)
+    return spec, None
+
+
+def check_version(report, output, toolkit_json):
+    """Compare `toolkit --version` output with the supported range. Fails only on a release
+    that is known to be outside it; everything it cannot judge is a note."""
+    spec, problem = read_supported_range(toolkit_json)
+    if problem:
+        report.note("toolkit version not checked: {}".format(problem))
+        return
+    if spec is None:
+        return
+
+    kind, value = toolkit_range.read_toolkit_version(output)
+    if kind == "dev":
+        report.note(
+            "toolkit reports {} - a dev build, which prints a git hash instead of a version, "
+            "so it cannot be checked against the supported range {}".format(value, spec)
+        )
+        return
+    if kind == "unknown":
+        report.note(
+            "could not read a version from 'toolkit --version' ({}), so it was not checked "
+            "against the supported range {}".format(value or "no output", spec)
+        )
+        return
+
+    version = toolkit_range.format_version(value)
+    ok, _ = toolkit_range.satisfies(value, spec)
+    if ok:
+        report.ok("version", "toolkit {} (supported: {})".format(version, spec))
+        return
+    low = toolkit_range.lower_bound(spec)
+    if low is not None and value < toolkit_range.parse_version(low):
+        report.fail(
+            EXIT_TOOLKIT_VERSION,
+            "version",
+            "toolkit {} is older than these plugins support ({})".format(version, spec),
+            "run 'toolkit admin upgrade' to update the Toolkit CLI, then re-run this check",
+        )
+    report.fail(
+        EXIT_TOOLKIT_VERSION,
+        "version",
+        "toolkit {} is newer than these plugins support ({})".format(version, spec),
+        "update the phData plugins ('/plugin marketplace update phdata' in Claude Code), "
+        "or install a toolkit release in {}".format(spec),
+    )
+
+
+def check_binary(report, toolkit_json=TOOLKIT_JSON):
     toolkit = shutil.which("toolkit")
     if not toolkit:
         report.fail(
@@ -257,13 +336,19 @@ def check_binary(report):
             "run /toolkit-core:setup to install and configure the Toolkit CLI",
         )
 
+    output = ""
     try:
+        # The resolved path, not "toolkit": on Windows the CLI is toolkit.bat, and subprocess
+        # does not apply PATHEXT the way shutil.which does.
         probe = subprocess.run(
-            ["toolkit", "--version"],
-            stdout=subprocess.DEVNULL,
+            [toolkit, "--version"],
+            stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+            errors="replace",
         )
         ran = probe.returncode == 0
+        output = probe.stdout or ""
     except OSError:
         ran = False
 
@@ -290,6 +375,7 @@ def check_binary(report):
         )
 
     report.ok("binary", toolkit)
+    check_version(report, output, toolkit_json)
 
 
 def check_project(report):
@@ -349,7 +435,7 @@ def check_connect(report, conf_dir, wanted):
     cwd.
     """
     env = dict(os.environ, TOOLKIT_PROJECT_HOME=str(conf_dir))
-    command = ["toolkit", "ds", "list"] + ([wanted] if wanted else [])
+    command = [shutil.which("toolkit") or "toolkit", "ds", "list"] + ([wanted] if wanted else [])
     probe = subprocess.run(command, capture_output=True, text=True, env=env)
     if probe.returncode == 0:
         report.ok(
@@ -380,6 +466,7 @@ def main(argv=None):
     parser.add_argument("--hook", action="store_true")
     parser.add_argument("--list-datasources", action="store_true")
     parser.add_argument("--project-dir", action="store_true")
+    parser.add_argument("--toolkit-json", default=str(TOOLKIT_JSON))
     parser.add_argument("-h", "--help", action="store_true")
 
     try:
@@ -389,7 +476,8 @@ def main(argv=None):
         # this script's contract already specifies.
         sys.stderr.write(
             "usage: toolkit_check.py [--level python|binary|project|datasource|connect] "
-            "[--datasource NAME] [--quiet] [--hook] [--list-datasources] [--project-dir]\n"
+            "[--datasource NAME] [--quiet] [--hook] [--list-datasources] [--project-dir] "
+            "[--toolkit-json PATH]\n"
         )
         return EXIT_USAGE
 
@@ -428,7 +516,7 @@ def main(argv=None):
     if args.level == "python":
         return 0
 
-    check_binary(report)
+    check_binary(report, Path(args.toolkit_json))
     if args.level == "binary":
         return 0
 

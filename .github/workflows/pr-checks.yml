@@ -3,6 +3,10 @@
 # The plugin eval suites (<plugin>/evals/) are deliberately NOT run here. They need an Anthropic
 # API key, cost a few dollars per plugin per run, and their LLM-judged graders vary run to run.
 # Run them locally before asking for review; each suite's evals/README.md has the command.
+#
+# The toolkit job downloads the current public Toolkit CLI release from repo.phdata.io, so a new
+# toolkit release can turn a PR red on purpose: the plugins' declared toolkit range no longer
+# covers what users get.
 name: PR checks
 
 on:
@@ -51,6 +55,34 @@ jobs:
       # current versions, orphaned plugin directories, top-level bin/, README install lines.
       - name: Marketplace consistency
         run: python3 .github/scripts/check_marketplace.py
+
+  # The current public toolkit release, set up the way later checks will use it, and checked
+  # against the plugins' declared range. Public inputs only: no secrets, no unreleased builds.
+  toolkit:
+    name: Toolkit CLI (current release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up the Toolkit CLI
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+
+      - name: toolkit --version
+        env:
+          EXPECTED: ${{ steps.toolkit.outputs.version }}
+        run: |
+          actual=$(toolkit --version)
+          echo "toolkit --version: $actual (setup resolved $EXPECTED)"
+          printf '%s\n' "$actual" | grep -qF "$EXPECTED" \
+            || { echo "::error::toolkit --version printed '$actual', expected $EXPECTED"; exit 1; }
+
+      # Fails with exit 16 when the current release is outside toolkit-core's toolkit.json range,
+      # which means every plugin's range needs a deliberate look.
+      - name: toolkit-core preflight sees a supported release
+        run: python3 toolkit-core/scripts/toolkit_check.py --level binary
 
   script-tests:
     name: Script tests (${{ matrix.os }}, Python ${{ matrix.python }})

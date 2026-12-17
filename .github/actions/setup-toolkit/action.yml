@@ -1,0 +1,113 @@
+# Puts a released phData Toolkit CLI on PATH, for any job that needs to run `toolkit`.
+#
+#   - uses: ./.github/actions/setup-toolkit
+#     id: toolkit
+#     with:
+#       version: 0.122.1        # optional; default: whatever repo.phdata.io/toolkit-cli/latest names
+#   - run: echo "testing against ${{ steps.toolkit.outputs.version }}"
+#
+# Public inputs only, because this repository is public: released builds from repo.phdata.io,
+# never repo-dev.phdata.io or an unreleased build. Needs no secrets.
+#
+# The download URL and the SHA256 check follow https://repo.phdata.io/toolkit-cli/install.sh,
+# the official Linux installer. The installer itself is not run: it always installs to
+# ~/.local/opt/toolkit-cli and appends to shell rc files, while this step needs a per-version
+# directory it can cache and a PATH entry for later steps only.
+#
+# Linux runners only for now (it uses sha256sum and unzip).
+name: Set up phData Toolkit CLI
+description: Download a released Toolkit CLI (latest by default), cache it by version, and put toolkit on PATH.
+
+inputs:
+  version:
+    description: Toolkit CLI version to install, e.g. 0.122.1. Empty means the current release.
+    required: false
+    default: ""
+  java-version:
+    description: >-
+      Java major version to run the CLI with. The official installers accept 17 or later, and
+      install.ps1 offers OpenJDK 25 when none is found, so 25 matches what new Windows users get.
+    required: false
+    default: "25"
+
+outputs:
+  version:
+    description: The Toolkit CLI version that was installed.
+    value: ${{ steps.resolve.outputs.version }}
+  home:
+    description: The installed CLI's directory (holds bin/toolkit).
+    value: ${{ steps.resolve.outputs.home }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Toolkit CLI version
+      id: resolve
+      shell: bash
+      env:
+        REQUESTED: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        version="$REQUESTED"
+        if [ -z "$version" ]; then
+          version=$(curl -fsSL --retry 3 https://repo.phdata.io/toolkit-cli/latest | tr -d '[:space:]')
+        fi
+        # Only a plain release number may reach a URL or a path.
+        if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::not a Toolkit CLI release version: '$version'"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "home=$RUNNER_TOOL_CACHE/phdata-toolkit-cli/$version" >> "$GITHUB_OUTPUT"
+        echo "Toolkit CLI $version"
+
+    - name: Set up Java ${{ inputs.java-version }}
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    - name: Restore cached Toolkit CLI
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.resolve.outputs.home }}
+        key: phdata-toolkit-cli-${{ runner.os }}-${{ steps.resolve.outputs.version }}
+
+    - name: Download Toolkit CLI ${{ steps.resolve.outputs.version }}
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.resolve.outputs.version }}
+        HOME_DIR: ${{ steps.resolve.outputs.home }}
+      run: |
+        set -euo pipefail
+        base="https://repo.phdata.io/toolkit-cli/$VERSION"
+        stage=$(mktemp -d)
+        trap 'rm -rf "$stage"' EXIT
+        expected=$(curl -fsSL --retry 3 "$base/zip-hash" | tr -d '[:space:]')
+        curl -fsSL --retry 3 "$base/toolkit-cli-$VERSION.zip" -o "$stage/toolkit-cli.zip"
+        actual=$(sha256sum "$stage/toolkit-cli.zip" | awk '{print $1}')
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::SHA256 mismatch for toolkit-cli-$VERSION.zip: expected $expected, got $actual"
+          exit 1
+        fi
+        unzip -q "$stage/toolkit-cli.zip" -d "$stage/extract"
+        # The zip holds one top-level folder (toolkit-cli-<version>/), as install.sh expects.
+        top=$(find "$stage/extract" -mindepth 1 -maxdepth 1 -type d | head -1)
+        if [ -z "$top" ] || [ ! -f "$top/bin/toolkit" ]; then
+          echo "::error::unexpected zip layout: no <folder>/bin/toolkit in toolkit-cli-$VERSION.zip"
+          exit 1
+        fi
+        rm -rf "$HOME_DIR"
+        mkdir -p "$(dirname "$HOME_DIR")"
+        mv "$top" "$HOME_DIR"
+
+    - name: Put toolkit on PATH
+      shell: bash
+      env:
+        HOME_DIR: ${{ steps.resolve.outputs.home }}
+      run: |
+        set -euo pipefail
+        chmod +x "$HOME_DIR/bin/toolkit"
+        echo "$HOME_DIR/bin" >> "$GITHUB_PATH"

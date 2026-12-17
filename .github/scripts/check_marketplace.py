@@ -18,7 +18,16 @@ Checks:
      users do;
   5. no plugin ships a top-level bin/ directory (claude.ai org marketplaces reject the plugin at
      sync: bin/ joins PATH without appearing on the admin approval surface);
-  6. the root README has an install line for every plugin.
+  6. the root README has an install line for every plugin;
+  7. every plugin that calls the Toolkit CLI - toolkit-core, and every plugin that depends on it -
+     has a toolkit.json beside .claude-plugin/plugin.json, {"version": "<range>"}, declaring
+     the toolkit releases it supports (plugin.json has no field for external tools), and the
+     range parses and matches at least one version. toolkit-core's toolkit_check.py reads the
+     same file to tell users on an unsupported toolkit what to do.
+
+Ranges, both dependency ranges and toolkit.json ranges, are parsed by
+toolkit-core/scripts/toolkit_range.py, the module toolkit_check.py uses on users' machines, so
+CI and the plugins agree on what a range means.
 
 Exit codes: 0 all checks pass, 1 at least one failure, 2 usage or unreadable marketplace.
 """
@@ -26,57 +35,47 @@ Exit codes: 0 all checks pass, 1 at least one failure, 2 usage or unreadable mar
 import argparse
 import json
 import os
-import re
 import sys
 
-VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-PARTIAL_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
+TOOLKIT_CORE = "toolkit-core"
+TOOLKIT_JSON = "toolkit.json"
+
+# One range parser for the whole marketplace: the one toolkit-core ships to users.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir,
+                                TOOLKIT_CORE, "scripts"))
+sys.dont_write_bytecode = True
+from toolkit_range import parse_version, range_problem, satisfies  # noqa: E402
 
 
-def parse_version(text):
-    m = VERSION_RE.match(text or "")
-    return tuple(int(x) for x in m.groups()) if m else None
+def calls_toolkit(name, manifest):
+    """toolkit-core runs the CLI itself, and every plugin that depends on it runs it through it."""
+    return name == TOOLKIT_CORE or any(
+        (dep or {}).get("name") == TOOLKIT_CORE for dep in manifest.get("dependencies") or [])
 
 
-def satisfies(version, spec):
-    """npm-style range check for the forms plugin manifests use: ^, ~, >=, exact, *."""
-    spec = spec.strip()
-    if spec in ("*", "", "x"):
-        return True, None
-    op = ""
-    for candidate in ("^", "~", ">="):
-        if spec.startswith(candidate):
-            op, spec = candidate, spec[len(candidate):].strip()
-            break
-    m = PARTIAL_RE.match(spec)
-    if not m:
-        return False, "unsupported range syntax"
-    parts = [int(p) if p is not None else None for p in m.groups()]
-    major, minor, patch = parts
-    low = (major, minor or 0, patch or 0)
-    if op == ">=":
-        return version >= low, None
-    if op == "^":
-        if major > 0:
-            high = (major + 1, 0, 0)
-        elif minor is not None and minor > 0:
-            high = (0, minor + 1, 0)
-        elif minor is None:
-            high = (1, 0, 0)
-        elif patch is not None:
-            high = (0, 0, patch + 1)
-        else:
-            high = (0, 1, 0)
-        return low <= version < high, None
-    if op == "~":
-        high = (major + 1, 0, 0) if minor is None else (major, minor + 1, 0)
-        return low <= version < high, None
-    # exact, allowing a partial version to mean "any patch/minor"
-    if minor is None:
-        return version[0] == major, None
-    if patch is None:
-        return version[:2] == (major, minor), None
-    return version == low, None
+def check_toolkit_json(plugin_dir, name, manifest, fail):
+    """Check 7. Returns the declared range, or None."""
+    path = os.path.join(plugin_dir, TOOLKIT_JSON)
+    if not os.path.isfile(path):
+        if calls_toolkit(name, manifest):
+            fail("%s: calls the Toolkit CLI but has no %s declaring the supported toolkit range"
+                 ' (e.g. {"version": ">=0.122.0 <1.0.0"})' % (name, TOOLKIT_JSON))
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        fail("%s: cannot read %s (%s)" % (name, TOOLKIT_JSON, e))
+        return None
+    spec = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(spec, str) or not spec.strip():
+        fail('%s: %s needs a "version" range string' % (name, TOOLKIT_JSON))
+        return None
+    problem = range_problem(spec)
+    if problem:
+        fail("%s: %s: %s" % (name, TOOLKIT_JSON, problem))
+        return None
+    return spec
 
 
 def main(argv=None):
@@ -99,6 +98,7 @@ def main(argv=None):
 
     manifests = {}
     listed_dirs = set()
+    toolkit_ranges = 0
     for entry in market.get("plugins") or []:
         name, source = entry.get("name"), entry.get("source")
         if not name or not isinstance(source, str):
@@ -120,6 +120,8 @@ def main(argv=None):
         if os.path.isdir(os.path.join(plugin_dir, "bin")):
             fail("%s: ships a top-level bin/ directory; use scripts/ instead" % name)
         manifests[name] = manifest
+        if check_toolkit_json(plugin_dir, name, manifest, fail):
+            toolkit_ranges += 1
 
     for child in sorted(os.listdir(root)):
         plugin_dir = os.path.join(root, child)
@@ -160,8 +162,8 @@ def main(argv=None):
             print("FAIL " + msg)
         print("%d problem(s) across %d plugins" % (len(failures), len(manifests)))
         return 1
-    print("ok: %d plugins, %d dependency ranges resolve, no orphans, no bin/, README lists all"
-          % (len(manifests), deps))
+    print("ok: %d plugins, %d dependency ranges resolve, %d toolkit ranges valid, no orphans, "
+          "no bin/, README lists all" % (len(manifests), deps, toolkit_ranges))
     return 0
 
 
