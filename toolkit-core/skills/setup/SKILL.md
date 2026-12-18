@@ -36,6 +36,7 @@ Branch on the exit code:
 | 12 | No toolkit project (`toolkit.conf`) | Step 4 |
 | 13 | No datasource configured | Tell the user to run `/toolkit-core:connect` |
 | 15 | No Python 3, or older than 3.8 | Step 0a |
+| 16 | Toolkit release outside the supported range | Surface the `hint:` line; for an older release, offer to run `toolkit admin upgrade`, then re-run the check |
 
 ### Step 0a — Python is missing
 

@@ -102,6 +102,11 @@ macOS, Linux, and Windows — see the
 [install docs](https://toolkit.phdata.io/docs/toolkit-cli#installation). Most toolkit commands
 also need an auth token (`toolkit auth`); some features are license-tiered (free vs pro).
 
+Each plugin declares the Toolkit CLI releases it supports in a `toolkit.json` beside its
+`.claude-plugin/plugin.json`; today every plugin supports `>=0.122.0 <1.0.0`. The preflight check
+compares that range with `toolkit --version` and, on an older release, tells you to run
+`toolkit admin upgrade`.
+
 ## Contributing
 
 - One directory per plugin, manifest at `<plugin>/.claude-plugin/plugin.json`.
@@ -118,7 +123,13 @@ also need an auth token (`toolkit auth`); some features are license-tiered (free
   - [`.github/scripts/check_marketplace.py`](.github/scripts/check_marketplace.py). Every
     dependency range must still resolve against the current versions, so bumping a plugin past
     its dependents' ranges fails here. It also flags plugin directories missing from the
-    marketplace, a top-level `bin/`, and plugins with no install line in this README.
+    marketplace, a top-level `bin/`, and plugins with no install line in this README. Every
+    plugin that runs the toolkit (`toolkit-core` and everything depending on it) needs a
+    `toolkit.json`, `{"version": "<npm-style range>"}`, and the range must parse.
+  - The current public Toolkit CLI release, installed by
+    [`.github/actions/setup-toolkit`](.github/actions/setup-toolkit/action.yml) (Java 25, cached
+    by version), must run and fall inside `toolkit-core`'s `toolkit.json` range. A new toolkit
+    release outside the range fails this until the ranges are updated.
   - Each `<plugin>/tests/` directory, run as a standard-library `unittest` suite on Linux and
     Windows, under Python 3.9 and the current Python.
 
