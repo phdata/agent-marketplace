@@ -1,0 +1,514 @@
+# The fix-PR loop: when tiers 0/1 break on a new toolkit release, an agent proposes a plugin
+# change and this workflow opens it as a draft PR for a person to review. Nothing merges
+# automatically. Every rule that decides whether a change may become a PR is enforced by
+# .github/scripts/toolkit_fix.py in a job of its own, not by the prompt.
+#
+#   findings  (toolkit token, no LLM)  rerun tiers 0+1 on the release, fingerprint each break,
+#                                      plan it: fix, comment on the open PR, issue, or skip
+#   notify    (write, no LLM)          repeat comments and attempts-used-up issues
+#   fix       (LLM, NO toolkit token)  the agent edits plugin files only; the workflow guards
+#                                      the edit and keeps it as a patch, or posts a suspected
+#                                      toolkit bug to Slack (privately; nothing public)
+#   verify    (toolkit token, no LLM)  apply the patch to main, guard again, rerun the failing
+#                                      plugin's tiers on the same release, its tests, and
+#                                      check_marketplace.py
+#   publish   (write, no LLM, runs no  commit the patch, open a draft PR, mark it ready only
+#              PR code)                when verify passed
+#
+# TOOLKIT_AUTH_TOKEN never reaches the agent's job, so nothing the agent sees, writes or runs
+# can hold it. Where it is present (findings, verify), the runner masks it in all output it
+# records (toolkit_smoke.tail), GitHub masks it in logs, and no artifact or comment is built
+# from raw output in those jobs except the masked findings.
+#
+# Secrets and variables (see README, Contributing, "Fix PRs for toolkit breaks"):
+#   TOOLKIT_AUTH_TOKEN          secret, already used by tier 1
+#   ANTHROPIC_API_KEY           secret, the agent's API key (or switch the fix step to Bedrock)
+#   TOOLKIT_BUG_SLACK_WEBHOOK   secret, incoming webhook of the toolkit team's private channel
+#   TOOLKIT_FIX_APP_ID          variable + secret TOOLKIT_FIX_APP_PRIVATE_KEY: a GitHub App that
+#                               opens the PRs so pr-checks.yml runs on them. Without it the PR
+#                               is opened with GITHUB_TOKEN and pr-checks.yml is dispatched on
+#                               the branch instead.
+#   TOOLKIT_FIX_REVIEWERS       variable, comma-separated reviewers for fix PRs (optional)
+name: Toolkit fix PRs
+
+on:
+  workflow_run:
+    workflows: ["Toolkit tier 1"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      toolkit-version:
+        description: Toolkit release to fix against, e.g. 0.122.1
+        required: true
+
+permissions: {}
+
+env:
+  # Pinned: a model change is a deliberate edit here, not a surprise in a fix PR.
+  FIX_MODEL: claude-sonnet-5-5
+  FIX_MAX_TURNS: "60"
+  FIX_MAX_BUDGET_USD: "5"
+
+jobs:
+  findings:
+    name: Findings on the release
+    # Only a failed tier 1 run on main that checked a new release: the daily schedule, or the
+    # dispatch from the toolkit's release job (its run name says "new release"). Never a PR's
+    # run, nor a hand-dispatched check of an arbitrary version.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       (github.event.workflow_run.event == 'schedule' ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+         contains(github.event.workflow_run.display_title, '(new release '))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read        # the upstream run's artifacts, and `gh cache list` for the daily limit
+      pull-requests: read
+      issues: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      fix: ${{ steps.plan.outputs.fix }}
+      notify: ${{ steps.plan.outputs.notify }}
+      date: ${{ steps.plan.outputs.date }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The scheduled run named its release in its report artifact, toolkit-checks-<version>.
+      - name: Resolve version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.toolkit-version }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          version="$REQUESTED"
+          if [ -z "$version" ]; then
+            version=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+              --jq '.artifacts[].name | select(startswith("toolkit-checks-")) | ltrimstr("toolkit-checks-")' | head -1)
+          fi
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::no toolkit release version: '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the Toolkit CLI
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+        with:
+          version: ${{ steps.version.outputs.version }}
+
+      - name: Turn toolkit analytics off for this runner
+        run: |
+          mkdir -p ~/.toolkit
+          [ -f ~/.toolkit/toolkit.conf ] || printf 'analytics {\n  enabled = false\n}\n' > ~/.toolkit/toolkit.conf
+
+      # Rerun rather than trust the upstream artifact: the break must reproduce here.
+      - name: run-toolkit-checks
+        env:
+          TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+        run: |
+          status=0
+          python3 .github/scripts/run-toolkit-checks "$TOOLKIT_HOME" --require-auth \
+            --json-report toolkit-checks.json --summary "$GITHUB_STEP_SUMMARY" || status=$?
+          [ "$status" -le 1 ] || exit "$status"
+          python3 .github/scripts/toolkit_fix.py findings toolkit-checks.json --out findings.json
+
+      - name: Plan each finding
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/toolkit_fix.py plan findings.json --repo "$GITHUB_REPOSITORY" --out plan.json --github-output "$GITHUB_OUTPUT"
+
+      # Masked findings only: public release output on synthetic fixtures.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: toolkit-fix-findings
+          path: |
+            findings.json
+            plan.json
+
+  notify:
+    name: "Notify ${{ matrix.item.fingerprint }}"
+    needs: findings
+    if: needs.findings.result == 'success' && needs.findings.outputs.notify != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.findings.outputs.notify) }}
+    concurrency:
+      group: toolkit-fix-${{ matrix.item.fingerprint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: toolkit-fix-findings
+      - name: Comment or open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FP: ${{ matrix.item.fingerprint }}
+          ACTION: ${{ matrix.item.action }}
+          PR: ${{ matrix.item.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTION" = comment ]; then
+            python3 .github/scripts/toolkit_fix.py render repeat findings.json --fingerprint "$FP" --run-url "$RUN_URL" \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['body'])" > body.md
+            gh pr comment "$PR" --body-file body.md
+          else
+            python3 .github/scripts/toolkit_fix.py render issue findings.json --fingerprint "$FP" --run-url "$RUN_URL" > issue.json
+            python3 -c "import json; print(json.load(open('issue.json'))['body'])" > body.md
+            gh issue create --title "$(python3 -c "import json; print(json.load(open('issue.json'))['title'])")" --body-file body.md
+          fi
+          mkdir -p "$RUNNER_TEMP/marker" && echo "$ACTION" > "$RUNNER_TEMP/marker/done"
+      - name: Remember today
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/marker
+          key: toolkit-fix-${{ matrix.item.fingerprint }}-${{ needs.findings.outputs.date }}
+
+  fix:
+    name: "Fix ${{ matrix.item.fingerprint }} (${{ matrix.item.plugin }})"
+    needs: findings
+    if: needs.findings.result == 'success' && needs.findings.outputs.fix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # No toolkit token, no write access: the agent can only edit this checkout.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        item: ${{ fromJSON(needs.findings.outputs.fix) }}
+    concurrency:
+      group: toolkit-fix-${{ matrix.item.fingerprint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Saved before the agent runs, so a run that crashes or times out still counts for today.
+      - name: Remember today
+        run: mkdir -p "$RUNNER_TEMP/marker" && echo fix > "$RUNNER_TEMP/marker/done"
+      - uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/marker
+          key: toolkit-fix-${{ matrix.item.fingerprint }}-${{ needs.findings.outputs.date }}
+
+      - name: Set up the Toolkit CLI (for --help; no token)
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+        with:
+          version: ${{ needs.findings.outputs.version }}
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: toolkit-fix-findings
+          path: ${{ runner.temp }}/findings
+
+      - name: Write the agent's input
+        id: input
+        env:
+          FP: ${{ matrix.item.fingerprint }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+          FINDINGS: ${{ runner.temp }}/findings/findings.json
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/toolkit_fix.py bundle "$FINDINGS" --fingerprint "$FP" \
+            --toolkit-dir "$TOOLKIT_HOME" --out .toolkit-fix
+          # Strict allow list: edits in plugin directories only (the hook re-checks each edit).
+          rules=$(python3 -c "import json; print(','.join('Edit(/%s/**),Write(/%s/**)' % (d, d) for d in (p['source'].lstrip('.').strip('/') for p in json.load(open('.claude-plugin/marketplace.json'))['plugins'])))")
+          echo "edit_rules=$rules" >> "$GITHUB_OUTPUT"
+
+      - name: Agent
+        id: agent
+        uses: anthropics/claude-code-action@v1
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Bedrock instead: use_bedrock: "true" plus an aws-actions/configure-aws-credentials
+          # step with id-token: write, and a Bedrock model ID in FIX_MODEL.
+          github_token: ${{ github.token }}   # read-only; the agent opens nothing
+          prompt: |
+            A new phData Toolkit CLI release (${{ needs.findings.outputs.version }}) breaks a plugin
+            in this marketplace. Read .toolkit-fix/finding.md: the finding, the plugin lines it
+            involves, the failing output, the new release's --help, and its CLI surface when one
+            is published. You cannot read the toolkit's source; the release is the source of truth.
+
+            Decide one of:
+            - "fix": change the plugin to work with the release. Edit only files inside plugin
+              directories (skills, references, examples, scripts, toolkit.json). If you change a
+              `toolkit ...` call, rerun `python3 .github/scripts/toolkit_usage.py` so
+              toolkit-usage.json matches. If the fix relies on something only this release has,
+              raise the minimum in that plugin's toolkit.json to ${{ needs.findings.outputs.version }}
+              and set raises_minimum. Check with `python3 .github/scripts/check_toolkit_contract.py
+              --surface <file>` when a surface is published, `python3 -m unittest discover -s
+              <plugin>/tests`, and `python3 .github/scripts/check_marketplace.py`. The toolkit has
+              no auth token here: only --help and --version run.
+            - "toolkit-bug": no plugin change can fix it (the release crashes, or its output
+              contradicts its own --help). Change nothing; put the evidence in `evidence`.
+            - "no-change": anything else; say why in `summary`.
+            Do not commit, push or open anything: the workflow checks your edit and opens the PR.
+            `summary` becomes the PR description: say what changed and why, in a few sentences.
+          settings: |
+            {"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit",
+              "hooks": [{"type": "command",
+                         "command": "python3 \"$CLAUDE_PROJECT_DIR/.github/scripts/toolkit_fix.py\" guard --hook"}]}]}}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns ${{ env.FIX_MAX_TURNS }}
+            --max-budget-usd ${{ env.FIX_MAX_BUDGET_USD }}
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep,${{ steps.input.outputs.edit_rules }},Bash(toolkit --version),Bash(toolkit * --help),Bash(python3 .github/scripts/toolkit_usage.py),Bash(python3 .github/scripts/toolkit_usage.py *),Bash(python3 .github/scripts/check_toolkit_contract.py *),Bash(python3 .github/scripts/check_marketplace.py),Bash(python3 -m unittest discover -s *),Bash(git diff),Bash(git diff *),Bash(git status)"
+            --disallowedTools "Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh:*),WebFetch,WebSearch"
+            --json-schema '{"type":"object","properties":{"decision":{"enum":["fix","toolkit-bug","no-change"]},"summary":{"type":"string"},"raises_minimum":{"type":"boolean"},"evidence":{"type":"string"}},"required":["decision","summary"]}'
+
+      - name: Guard the edit and keep it as a patch
+        id: guard
+        env:
+          OUT: ${{ steps.agent.outputs.structured_output }}
+          FP: ${{ matrix.item.fingerprint }}
+          VERSION: ${{ needs.findings.outputs.version }}
+        run: |
+          set -euo pipefail
+          [ -n "$OUT" ] || OUT='{}'
+          printf '%s' "$OUT" > "$RUNNER_TEMP/out.json"
+          decision=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('decision','none'))" "$RUNNER_TEMP/out.json")
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          rm -rf .toolkit-fix
+          mkdir -p "$RUNNER_TEMP/patch"
+          # Public: the decision, the agent's summary and the patch. Never the evidence.
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d.pop('evidence',None); json.dump(d,open(sys.argv[2],'w'))" \
+            "$RUNNER_TEMP/out.json" "$RUNNER_TEMP/patch/decision.json"
+          if [ "$decision" != fix ]; then
+            [ -z "$(git status --porcelain)" ] || echo "::warning::decision $decision but files changed; discarded"
+            exit 0
+          fi
+          raise=$(python3 -c "import json,sys; print('--raise-minimum' if json.load(open(sys.argv[1])).get('raises_minimum') else '')" "$RUNNER_TEMP/out.json")
+          python3 .github/scripts/toolkit_fix.py guard --release "$VERSION" $raise
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/patch/fix.patch"
+
+      - uses: actions/upload-artifact@v5
+        if: always() && steps.guard.outputs.decision != ''
+        with:
+          name: toolkit-fix-patch-${{ matrix.item.fingerprint }}
+          path: ${{ runner.temp }}/patch/
+
+      - name: Report a suspected toolkit bug privately
+        if: steps.guard.outputs.decision == 'toolkit-bug'
+        env:
+          OUT: ${{ steps.agent.outputs.structured_output }}
+          FP: ${{ matrix.item.fingerprint }}
+          WEBHOOK: ${{ secrets.TOOLKIT_BUG_SLACK_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ -n "$WEBHOOK" ] || { echo "::warning::TOOLKIT_BUG_SLACK_WEBHOOK is not set; suspected toolkit bug $FP not sent"; exit 0; }
+          printf '%s' "$OUT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('evidence',''))" > "$RUNNER_TEMP/evidence.txt"
+          python3 .github/scripts/toolkit_fix.py render slack "$RUNNER_TEMP/findings/findings.json" --fingerprint "$FP" \
+            --run-url "$RUN_URL" --extra-file "$RUNNER_TEMP/evidence.txt" > "$RUNNER_TEMP/slack.json"
+          curl -fsS --retry 3 -H 'Content-Type: application/json' --data @"$RUNNER_TEMP/slack.json" "$WEBHOOK" > /dev/null
+          rm -f "$RUNNER_TEMP/evidence.txt" "$RUNNER_TEMP/slack.json"
+          echo "Suspected toolkit bug $FP sent to the toolkit team; nothing opened here."
+
+  verify:
+    name: "Verify ${{ matrix.item.fingerprint }}"
+    needs: [findings, fix]
+    if: always() && needs.findings.result == 'success' && needs.findings.outputs.fix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.findings.outputs.fix) }}
+    concurrency:
+      group: toolkit-fix-${{ matrix.item.fingerprint }}
+    steps:
+      # The harness (.github/) always comes from main; only the guarded patch is applied.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        id: patch
+        continue-on-error: true
+        with:
+          name: toolkit-fix-patch-${{ matrix.item.fingerprint }}
+          path: ${{ runner.temp }}/patch
+      - name: Apply and guard the patch
+        id: apply
+        if: steps.patch.outcome == 'success'
+        env:
+          VERSION: ${{ needs.findings.outputs.version }}
+        run: |
+          set -euo pipefail
+          [ -s "$RUNNER_TEMP/patch/fix.patch" ] || { echo "no fix to verify"; exit 0; }
+          git apply --index "$RUNNER_TEMP/patch/fix.patch"
+          raise=$(python3 -c "import json,sys; print('--raise-minimum' if json.load(open(sys.argv[1])).get('raises_minimum') else '')" "$RUNNER_TEMP/patch/decision.json")
+          python3 .github/scripts/toolkit_fix.py guard --release "$VERSION" $raise
+          echo "applied=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the Toolkit CLI
+        if: steps.apply.outputs.applied == 'true'
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+        with:
+          version: ${{ needs.findings.outputs.version }}
+
+      - name: Failing plugin's tiers, same release
+        id: tiers
+        if: steps.apply.outputs.applied == 'true'
+        env:
+          TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+          PLUGIN: ${{ matrix.item.plugin }}
+        run: |
+          mkdir -p ~/.toolkit
+          [ -f ~/.toolkit/toolkit.conf ] || printf 'analytics {\n  enabled = false\n}\n' > ~/.toolkit/toolkit.conf
+          python3 .github/scripts/run-toolkit-checks "$TOOLKIT_HOME" --plugin "$PLUGIN" --require-auth \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      # The plugin tests run the agent's code, so they get no token.
+      - name: Plugin tests and marketplace checks
+        id: tests
+        if: steps.apply.outputs.applied == 'true'
+        run: |
+          status=0
+          for tests in $(git diff --cached --name-only | cut -d/ -f1 | sort -u | sed 's|$|/tests|') .github/tests; do
+            [ -d "$tests" ] || continue
+            python3 -m unittest discover -s "$tests" || status=1
+          done
+          python3 .github/scripts/check_marketplace.py || status=1
+          exit $status
+
+      - name: Result
+        if: always() && steps.apply.outputs.applied == 'true'
+        env:
+          TIERS: ${{ steps.tiers.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+          FP: ${{ matrix.item.fingerprint }}
+        run: |
+          mkdir -p result
+          if [ "$TIERS" = success ] && [ "$TESTS" = success ]; then ok=true; else ok=false; fi
+          printf '{"ok": %s, "tiers": "%s", "tests": "%s"}\n' "$ok" "$TIERS" "$TESTS" > result/verify.json
+          cat result/verify.json
+      - uses: actions/upload-artifact@v5
+        if: always() && steps.apply.outputs.applied == 'true'
+        with:
+          name: toolkit-fix-verify-${{ matrix.item.fingerprint }}
+          path: result/verify.json
+
+  publish:
+    name: "Draft PR ${{ matrix.item.fingerprint }}"
+    needs: [findings, verify]
+    if: always() && needs.findings.result == 'success' && needs.findings.outputs.fix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write       # dispatch pr-checks.yml when the PR is opened with GITHUB_TOKEN
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.findings.outputs.fix) }}
+    concurrency:
+      group: toolkit-fix-${{ matrix.item.fingerprint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        id: patch
+        continue-on-error: true
+        with:
+          name: toolkit-fix-patch-${{ matrix.item.fingerprint }}
+          path: ${{ runner.temp }}/patch
+      - uses: actions/download-artifact@v5
+        continue-on-error: true
+        with:
+          name: toolkit-fix-verify-${{ matrix.item.fingerprint }}
+          path: ${{ runner.temp }}/verify
+      - uses: actions/download-artifact@v5
+        with:
+          name: toolkit-fix-findings
+          path: ${{ runner.temp }}/findings
+
+      - name: App token for the PR (optional)
+        id: app
+        if: vars.TOOLKIT_FIX_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.TOOLKIT_FIX_APP_ID }}
+          private-key: ${{ secrets.TOOLKIT_FIX_APP_PRIVATE_KEY }}
+
+      # Applies and guards again here: this job can write, so it trusts nothing from earlier
+      # jobs but the patch bytes, and runs none of the patch's code.
+      - name: Open the draft PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          VIA_APP: ${{ steps.app.outputs.token != '' }}
+          FP: ${{ matrix.item.fingerprint }}
+          PLUGIN: ${{ matrix.item.plugin }}
+          VERSION: ${{ needs.findings.outputs.version }}
+          REVIEWERS: ${{ vars.TOOLKIT_FIX_REVIEWERS }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/patch"
+          if [ ! -s "$P/fix.patch" ]; then
+            echo "No fix to publish for $FP (decision: $(cat "$P/decision.json" 2>/dev/null || echo none))."
+            exit 0
+          fi
+          git apply --index "$P/fix.patch"
+          raise=$(python3 -c "import json,sys; print('--raise-minimum' if json.load(open(sys.argv[1])).get('raises_minimum') else '')" "$P/decision.json")
+          python3 .github/scripts/toolkit_fix.py guard --release "$VERSION" $raise
+          ok=$(python3 -c "import json,sys; print(str(json.load(open(sys.argv[1])).get('ok') is True).lower())" "$RUNNER_TEMP/verify/verify.json" 2>/dev/null || echo false)
+          branch="toolkit-fix/$FP-$GITHUB_RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -q -m "Fix $PLUGIN for toolkit $VERSION ($FP)"
+          gh auth setup-git
+          git push -q origin "HEAD:refs/heads/$branch"
+          {
+            python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('summary','').strip())" "$P/decision.json"
+            echo
+            echo "---"
+            echo "Proposed by the toolkit fix loop for toolkit $VERSION ($RUN_URL). A person must review it."
+            echo "Same-release tiers + plugin tests: $([ "$ok" = true ] && echo passed || echo 'did NOT pass; left as draft')."
+            echo
+            echo "toolkit-fix-fingerprint: $FP"
+          } > "$RUNNER_TEMP/body.md"
+          url=$(gh pr create --draft --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+            --title "Toolkit $VERSION: fix $PLUGIN ($FP)" --body-file "$RUNNER_TEMP/body.md")
+          echo "Opened $url"
+          [ -z "$REVIEWERS" ] || gh pr edit "$url" --add-reviewer "$REVIEWERS" || echo "::warning::could not add reviewers"
+          if [ "$VIA_APP" != true ]; then
+            # A PR opened with GITHUB_TOKEN triggers no workflows; dispatch the PR checks on its branch.
+            gh workflow run pr-checks.yml --ref "$branch" || echo "::warning::could not dispatch pr-checks.yml"
+          fi
+          if [ "$ok" = true ]; then
+            gh pr ready "$url"
+          else
+            echo "::warning::verify did not pass for $FP; the PR stays a draft"
+          fi

@@ -38,8 +38,12 @@ class FlowStop(Exception):
 
 
 def tail(output, lines=25):
+    """The last lines of a step's output, for a finding. Findings become public (PR text, the
+    fix loop's agent input), so the auth token is masked even if a command printed it."""
     kept = [line for line in output.splitlines() if not NOISE.search(line)]
-    return "\n".join(kept[-lines:])
+    text = "\n".join(kept[-lines:])
+    token = os.environ.get("TOOLKIT_AUTH_TOKEN", "")
+    return text.replace(token, "***") if len(token) >= 8 else text
 
 
 def stub_conf(name, url):
