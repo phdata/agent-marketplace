@@ -94,13 +94,14 @@ jobs:
   # them; when it is not, the check stops and asks for a version (workflow_dispatch input).
   # Exit 3 means the release publishes no cli-surface.json.
   #
-  # Non-blocking for now: no toolkit release publishes cli-surface.json yet (the toolkit starts
-  # with its next release line), so this would fail every PR. The job still runs and annotates
-  # the failure. Remove continue-on-error once a release in range carries the file.
+  # Off on pull requests until a toolkit release in range publishes cli-surface.json; until then
+  # it could only fail. Turn it on with the repository variable TOOLKIT_CONTRACT_CHECK=true
+  # (Settings > Secrets and variables > Actions > Variables). A manual run (workflow_dispatch)
+  # always includes it.
   toolkit-contract:
     name: Toolkit contract (cli-surface.json)
+    if: vars.TOOLKIT_CONTRACT_CHECK == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
         with:

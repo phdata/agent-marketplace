@@ -117,8 +117,7 @@ compares that range with `toolkit --version` and, on an older release, tells you
   tool — so a skill must be told the absolute path. `toolkit-core`'s SessionStart hook prints
   its scripts' paths into every session for exactly this reason.
 - Every pull request runs [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
-  It needs no API key, and any one of these failing fails the PR (for now, all but the
-  contract check):
+  It needs no API key, and any one of these failing fails the PR:
   - `claude plugin validate --strict` on every plugin and on the marketplace. Strict, because a
     SKILL.md with broken frontmatter is otherwise only a warning.
   - [`.github/scripts/check_marketplace.py`](.github/scripts/check_marketplace.py). Every
@@ -143,8 +142,9 @@ compares that range with `toolkit --version` and, on an older release, tells you
     options and enum values). It reports unknown commands, unknown options and enum values the
     release does not accept, with the file:line of each. A release that publishes no
     `cli-surface.json` fails the check (exit 3); releases before the toolkit started publishing
-    it have none. Until a release in range carries the file, this job is non-blocking
-    (`continue-on-error`): it runs and shows its errors but does not fail the PR.
+    it have none. Until a release in range carries the file, the job is off on pull requests:
+    set the repository variable `TOOLKIT_CONTRACT_CHECK` to `true` to turn it on. A manual
+    run of the workflow always includes it.
   - Each `<plugin>/tests/` directory, and `.github/tests/` for the CI scripts, run as a
     standard-library `unittest` suite on Linux and Windows, under Python 3.9 and the current
     Python.
