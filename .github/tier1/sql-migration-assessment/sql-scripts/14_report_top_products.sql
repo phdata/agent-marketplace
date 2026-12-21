@@ -1,0 +1,7 @@
+-- A read-only report query: lineage reads it, but it writes no table.
+SELECT TOP 20 p.PRODUCT_NAME, SUM(f.NET_AMOUNT) AS NET_AMOUNT
+FROM DW.dbo.FACT_SALES f
+JOIN DW.dbo.DIM_PRODUCT p ON p.PRODUCT_KEY = f.PRODUCT_KEY
+GROUP BY p.PRODUCT_NAME
+ORDER BY NET_AMOUNT DESC;
+GO

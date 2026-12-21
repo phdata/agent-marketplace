@@ -149,12 +149,35 @@ compares that range with `toolkit --version` and, on an older release, tells you
     standard-library `unittest` suite on Linux and Windows, under Python 3.9 and the current
     Python.
 
+- [`.github/workflows/toolkit-tier1.yml`](.github/workflows/toolkit-tier1.yml) runs the tier 1
+  smoke runs: each plugin's deterministic flow, run with a released Toolkit CLI on the synthetic
+  fixtures in [`.github/tier1/`](.github/tier1/), then the plugin's own script on what the
+  toolkit wrote (for example `collect script`, `ds lineage --offline` and `migration plan`, then
+  `plan.py`). Every step runs a command the way the plugin's SKILL.md tells the agent to, and a
+  failure names that SKILL.md line; a flow whose skill line has changed fails too, so the flow
+  gets updated with it. Nothing connects to a database and no LLM is called, but every toolkit
+  command needs an auth token, so the workflow uses the `TOOLKIT_AUTH_TOKEN` repository secret
+  and fails without it. Fork PRs, which GitHub gives no secrets, skip tier 1 with a warning. It
+  runs on PRs that touch skills, scripts, references, templates, configs or `toolkit.json`;
+  daily when `latest` names a release that has not yet passed; and by hand for any version. Flows exist so far for
+  sql-migration-assessment, procedure-etl-conversion, toolkit-core and toolkit-datagen; the
+  others are listed as skipped.
+
+  Tiers 0 and 1 share one entry point that needs nothing from this repository's workflows, so
+  the toolkit's deployment can run it on a build before publishing:
+  `python3 .github/scripts/run-toolkit-checks <toolkit-dir>` (the directory holding
+  `bin/toolkit`; `--tier`, `--plugin`, `--json-report`, `--summary`, `--work-dir`,
+  `--require-auth`). Exit 0 means no breaks, 1 at least one break, 2 it could not run. Tier 0
+  skips with a note when the build has no `cli-surface.json`, and tier 1 when there is no token.
+
   Run the same checks locally before opening a PR:
   `claude plugin validate --strict <plugin-dir>`, then
   `python3 .github/scripts/toolkit_usage.py` (if you touched a toolkit call), then
   `python3 .github/scripts/check_marketplace.py`, then
   `python3 -m unittest discover -s <plugin-dir>/tests`. To check the calls against a release's
-  CLI: `python3 .github/scripts/check_toolkit_contract.py --surface <version|latest|file>`.
+  CLI: `python3 .github/scripts/check_toolkit_contract.py --surface <version|latest|file>`. To
+  run the flows: `python3 .github/scripts/run-toolkit-checks <toolkit-dir>`, signed in with
+  `toolkit auth` or with `TOOLKIT_AUTH_TOKEN` set.
 - **Eval suites run locally, not in CI.** A `<plugin>/evals/` suite needs an API key, costs a few
   dollars per run, and is graded partly by an LLM judge that varies from run to run. Run it
   before asking for review when a change touches skills; the suite's `evals/README.md` has the

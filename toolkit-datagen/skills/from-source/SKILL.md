@@ -93,7 +93,7 @@ reference for all of the above.
 
 ## Step 3 — continue in `generate`
 
-Pick up at `/toolkit-datagen:generate` Step 3: validate at `--scale 0.01`, render the HTML
+Pick up at `/toolkit-datagen:generate` Step 3: validate at `--scale 1`, render the HTML
 report, show the user, then generate with a reported `--seed`.
 
 One thing to re-confirm there, since the spec came from a real database: the `database` and
