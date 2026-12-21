@@ -159,8 +159,9 @@ compares that range with `toolkit --version` and, on an older release, tells you
   toolkit command needs an auth token, so the workflow uses the `TOOLKIT_AUTH_TOKEN` repository
   secret and fails without it. Fork PRs, which GitHub gives no secrets, skip tier 1 with a
   warning. It runs on PRs that touch skills, scripts, references, templates, configs or
-  `toolkit.json`; daily when `latest` names a release that has not yet passed; and by hand for
-  any version. Flows exist for every plugin except informatica-etl-conversion. Two of them have
+  `toolkit.json`; right after the toolkit's release workflow publishes a release (it dispatches
+  this workflow with `toolkit-version` and `new-release: true`); daily when `latest` names a
+  release that has not yet passed; and by hand for any version. Flows exist for every plugin except informatica-etl-conversion. Two of them have
   caveats. snowflake-iceberg-design profiles a SQLite database that the run builds from
   `legacy.sql` (the only flow that connects to a database, a local file). toolkit-pipeline runs
   `review_queue.py` on hand-written data contracts and no toolkit command, because contracts come
@@ -181,6 +182,58 @@ compares that range with `toolkit --version` and, on an older release, tells you
   CLI: `python3 .github/scripts/check_toolkit_contract.py --surface <version|latest|file>`. To
   run the flows: `python3 .github/scripts/run-toolkit-checks <toolkit-dir>`, signed in with
   `toolkit auth` or with `TOOLKIT_AUTH_TOKEN` set.
+- **Fix PRs for toolkit breaks.**
+  [`.github/workflows/toolkit-fix.yml`](.github/workflows/toolkit-fix.yml) runs when tier 1
+  fails on `main` for a new release, or by hand with a version. That tier 1 run is either the
+  one the toolkit's release job dispatches or the daily scheduled one. The fix loop never runs
+  for a pull request's tier 1, nor for a tier 1 run dispatched by hand. The toolkit is the source of truth, so every fix lands
+  here. The workflow reruns tiers 0 and 1 on that release and gives each break a
+  fingerprint, `tkfix-<12 hex>`, built from the tier, plugin, command or step, and kind. Then,
+  per fingerprint:
+  - If an open PR carries the fingerprint, it gets a "still failing" comment.
+  - If two PRs with it were closed unmerged, it gets an issue instead, which says only what is
+    already public.
+  - If it was handled today, it is skipped.
+  - Otherwise an agent tries a fix, through `anthropics/claude-code-action@v1` with a pinned
+    model, `--max-turns`, `--max-budget-usd` and a strict `--allowedTools` list. The agent
+    gets the finding, the plugin lines, the failing output, the new release's `--help` and,
+    when the release publishes one, its CLI surface. It may only edit files inside plugin
+    directories, and a hook blocks any other edit. It cannot commit, push or open anything,
+    and it never has the toolkit token.
+
+  When the agent decides the toolkit itself is broken (a crash, or output that contradicts its
+  own help), the evidence goes to the toolkit team's private Slack channel and nothing public
+  is opened. Otherwise jobs without an LLM apply the edit to `main` and check it. A change to
+  `.github/`, `CODEOWNERS`, an allowlist, `.claude/` or `marketplace.json` is rejected. Every
+  touched `toolkit.json` range must still admit the release. A fix that needs the release
+  must raise the range's minimum to it. The broken plugin's tiers are rerun on the same
+  release, and its tests and `check_marketplace.py` run too. The workflow then opens a
+  **draft** PR with the fingerprint in its body. It marks the PR ready only when all of that
+  passed. Nothing merges automatically.
+
+  The rules live in
+  [`.github/scripts/toolkit_fix.py`](.github/scripts/toolkit_fix.py), with tests in
+  `.github/tests/test_toolkit_fix.py`. Settings:
+
+  | Name | Kind | What for |
+  |---|---|---|
+  | `ANTHROPIC_API_KEY` | secret | The agent. To use Bedrock instead, see the comment in the workflow. |
+  | `TOOLKIT_AUTH_TOKEN` | secret | Already used by tier 1. Never given to the agent's job. |
+  | `TOOLKIT_BUG_SLACK_WEBHOOK` | secret | Suspected toolkit bugs. If it is unset, the run only warns. |
+  | `TOOLKIT_FIX_APP_ID` | variable | A GitHub App that opens fix PRs, so `pr-checks.yml` runs on them. |
+  | `TOOLKIT_FIX_APP_PRIVATE_KEY` | secret | The private key of that GitHub App. |
+  | `TOOLKIT_FIX_REVIEWERS` | variable | Optional. Comma-separated reviewers for fix PRs. |
+
+  Without the App, PRs are opened with `GITHUB_TOKEN`, which triggers no workflows, so
+  `pr-checks.yml` is dispatched on the PR's branch instead.
+
+  Reviewing a fix PR:
+  - Treat it like any contributor's PR. Its description was written by the agent.
+  - Closing one unmerged counts as a failed attempt. After two, the loop stops and opens an
+    issue.
+  - Keep the `toolkit-fix-fingerprint:` line in its body, because that line is how the loop
+    finds the PR again.
+  - To fix a break by hand, open your own PR and put that line in its body.
 - **Eval suites run locally, not in CI.** A `<plugin>/evals/` suite needs an API key, costs a few
   dollars per run, and is graded partly by an LLM judge that varies from run to run. Run it
   before asking for review when a change touches skills; the suite's `evals/README.md` has the

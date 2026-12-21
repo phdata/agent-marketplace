@@ -11,8 +11,11 @@
 #
 # Runs on pull requests that touch what the flows exercise, on a daily schedule that only does
 # work when https://repo.phdata.io/toolkit-cli/latest names a release not yet checked clean, and
-# by hand for any release.
+# by hand for any release. The toolkit's release workflow dispatches it right after publishing,
+# with new-release=true. A failed new-release run (or scheduled run) on main starts the fix loop,
+# .github/workflows/toolkit-fix.yml, which recognises the dispatched kind by its run name.
 name: Toolkit tier 1
+run-name: Toolkit tier 1${{ inputs.new-release && format(' (new release {0})', inputs.toolkit-version) || '' }}
 
 on:
   pull_request:
@@ -34,6 +37,10 @@ on:
       toolkit-version:
         description: Toolkit release to check, e.g. 0.122.1 (default latest)
         required: false
+      new-release:
+        description: Set by the toolkit's release job. A failure then starts the fix loop.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -143,11 +150,12 @@ jobs:
           path: toolkit-checks.json
           if-no-files-found: ignore
 
-      # Only a clean scheduled run is remembered, so a broken release keeps failing daily until
-      # the plugins are fixed. A run that skipped tier 1 (no token) is not remembered either.
+      # Only a clean scheduled or new-release run is remembered, so a broken release keeps
+      # failing daily until the plugins are fixed. A run that skipped tier 1 (no token) is not
+      # remembered either.
       - name: Remember this release as checked
         id: remember
-        if: success() && github.event_name == 'schedule'
+        if: success() && (github.event_name == 'schedule' || inputs.new-release)
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
