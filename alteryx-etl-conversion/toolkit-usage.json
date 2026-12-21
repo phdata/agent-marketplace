@@ -1,0 +1,12 @@
+{
+  "commands": {
+    "agent": {"flags": [], "uses": [{"args": ["*"], "at": "skills/convert/SKILL.md:100"}]},
+    "agent discovery": {"flags": ["--output", "--resolve"], "uses": [{"args": ["--resolve"], "at": "scripts/review_queue.py:54"}, {"args": ["<target-ds>", "$f", "--output", "alteryx-out/discovery-out/$name"], "at": "skills/convert/SKILL.md:233"}, {"args": ["<target-ds>", "$f", "--resolve", "$contract"], "at": "skills/convert/SKILL.md:353"}]},
+    "agent etl-extract": {"flags": ["--help"], "uses": [{"args": ["--help"], "at": "skills/convert/SKILL.md:411"}]},
+    "agent etl-extract alteryx-workflows": {"flags": ["--etl-platform", "--source-dialect", "--target-platform"], "uses": [{"args": ["--etl-platform=alteryx", "--source-dialect="], "at": "skills/convert/SKILL.md:115"}, {"args": ["--etl-platform=alteryx", "--source-dialect=<d>", "--target-platform=snowflake", "[--tool=SQL"], "at": "skills/convert/SKILL.md:171"}]},
+    "agent pipeline-build": {"flags": ["--contract", "--output"], "uses": [{"args": ["<target-ds>", "--contract", "$contract", "--output", "alteryx-out/pipeline-out/$name"], "at": "skills/convert/SKILL.md:381"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/convert/SKILL.md:410"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

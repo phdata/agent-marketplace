@@ -12,6 +12,10 @@ name: PR checks
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      toolkit-version:
+        description: Toolkit release for the contract check (default latest)
+        required: false
 
 permissions:
   contents: read
@@ -84,6 +88,39 @@ jobs:
       - name: toolkit-core preflight sees a supported release
         run: python3 toolkit-core/scripts/toolkit_check.py --level binary
 
+  # Tier 0: every toolkit call the plugins record in toolkit-usage.json, checked against the
+  # command surface (cli-surface.json) the release publishes. No download of the CLI itself.
+  # `latest` must sit inside every plugin's toolkit.json range, so it is the newest release in
+  # them; when it is not, the check stops and asks for a version (workflow_dispatch input).
+  # Exit 3 means the release publishes no cli-surface.json.
+  #
+  # Off on pull requests until a toolkit release in range publishes cli-surface.json; until then
+  # it could only fail. Turn it on with the repository variable TOOLKIT_CONTRACT_CHECK=true
+  # (Settings > Secrets and variables > Actions > Variables). A manual run (workflow_dispatch)
+  # always includes it.
+  toolkit-contract:
+    name: Toolkit contract (cli-surface.json)
+    if: vars.TOOLKIT_CONTRACT_CHECK == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check recorded toolkit calls against the release's CLI surface
+        env:
+          VERSION: ${{ inputs.toolkit-version }}
+        run: |
+          status=0
+          python3 .github/scripts/check_toolkit_contract.py --surface "${VERSION:-latest}" \
+            --json-report toolkit-contract.json || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::error::This toolkit release publishes no cli-surface.json, so the plugins' toolkit calls cannot be checked against it."
+          elif [ "$status" = 1 ]; then
+            echo "::error::Plugins call toolkit commands or options this release does not have; see the BREAK lines above."
+          fi
+          exit $status
+
   script-tests:
     name: Script tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -108,13 +145,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # Every <plugin>/tests directory is a standard-library unittest suite.
+      # Every <plugin>/tests directory is a standard-library unittest suite, and so is
+      # .github/tests (the CI scripts' own tests, kept out of any plugin users install).
       - name: Run each plugin's tests
         shell: bash
         run: |
           found=0
           status=0
-          for tests in */tests; do
+          for tests in */tests .github/tests; do
             [ -d "$tests" ] || continue
             found=1
             echo "::group::$tests"

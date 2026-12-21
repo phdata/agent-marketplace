@@ -229,6 +229,8 @@ class MarketplaceCheck(unittest.TestCase):
             self.write_range(name, RANGE)
             readme += "/plugin install %s@t\n" % name
         (self.root / "README.md").write_text(readme)
+        subprocess.run([sys.executable, str(CHECK_MARKETPLACE.parent / "toolkit_usage.py"),
+                        "--root", str(self.root)], stdout=subprocess.DEVNULL, check=True)
 
     def write_range(self, plugin, spec):
         (self.root / plugin / "toolkit.json").write_text(json.dumps({"version": spec}))

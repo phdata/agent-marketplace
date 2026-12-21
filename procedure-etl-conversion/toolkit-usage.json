@@ -1,0 +1,16 @@
+{
+  "commands": {
+    "admin upgrade": {"flags": [], "uses": [{"args": [], "at": "skills/convert/SKILL.md:49"}]},
+    "agent": {"flags": [], "uses": [{"args": ["*"], "at": "skills/convert/SKILL.md:94"}]},
+    "agent discovery": {"flags": ["--output", "--resolve"], "uses": [{"args": ["--resolve"], "at": "scripts/review_queue.py:54"}, {"args": ["<target-ds>", "$f", "--output", "procedure-out/discovery-out/$name"], "at": "skills/convert/SKILL.md:261"}, {"args": ["<target-ds>", "$f", "--resolve", "$contract"], "at": "skills/convert/SKILL.md:348"}]},
+    "agent etl-extract": {"flags": ["--dry-run", "--etl-platform", "--source-dialect", "--target-platform"], "uses": [{"args": ["procedures/", "--etl-platform=procedure", "--source-dialect=<mssql|oracle|redshift>", "--target-platform=SNOWFLAKE", "--dry-run"], "at": "skills/convert/SKILL.md:152"}, {"args": ["procedures/", "--etl-platform=procedure", "--source-dialect=<mssql|oracle|redshift>", "--target-platform=SNOWFLAKE", "[--tool=SQL"], "at": "skills/convert/SKILL.md:182"}]},
+    "agent pipeline-build": {"flags": ["--contract", "--output"], "uses": [{"args": ["<target-ds>", "--contract", "$contract", "--output", "procedure-out/pipeline-out/$name"], "at": "skills/convert/SKILL.md:368"}]},
+    "collect remote": {"flags": ["--types", "-o"], "uses": [{"args": ["<legacy-ds>", "--types", "PROCEDURE", "-o", "procedures/"], "at": "skills/convert/SKILL.md:106"}, {"args": ["<legacy-ds>", "--types", "PROCEDURE", "-o", "procedures/"], "at": "skills/status/SKILL.md:31"}]},
+    "collect script": {"flags": [], "uses": [{"args": [], "at": "skills/convert/SKILL.md:114"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/convert/SKILL.md:404"}]},
+    "migration plan": {"flags": [], "uses": [{"args": [], "at": "scripts/proc_plan.py:3"}]},
+    "migration show": {"flags": [], "uses": [{"args": ["<ds>:migration-plan:latest"], "at": "scripts/proc_plan.py:16"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

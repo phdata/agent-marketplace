@@ -1,0 +1,15 @@
+{
+  "commands": {
+    "agent etl-extract": {"flags": ["--help"], "uses": [{"args": ["--help"], "at": "references/corpus-guide.md:80"}]},
+    "analyzer scan": {"flags": ["--output", "--type"], "uses": [{"args": ["--type=INFORMATICA", "informatica-xml", "--output", "analyzer-out"], "at": "skills/collect/SKILL.md:118"}]},
+    "collect etl": {"flags": ["--help", "--replace-all", "--type", "-i"], "uses": [{"args": ["--help"], "at": "references/corpus-guide.md:80"}, {"args": ["legacy_dw", "--type=INFORMATICA", "-i", "informatica-xml", "--replace-all"], "at": "skills/collect/SKILL.md:176"}]},
+    "ds lineage": {"flags": ["--export-errors", "--lookup", "--offline", "--table"], "uses": [{"args": ["legacy_dw", "--offline"], "at": "skills/lineage/SKILL.md:29"}, {"args": ["legacy_dw:scan:latest", "--offline"], "at": "skills/lineage/SKILL.md:41"}, {"args": ["legacy_dw", "--export-errors", "<dir>"], "at": "skills/lineage/SKILL.md:53"}, {"args": ["legacy_dw", "--lookup", "DW.DIM_CUSTOMER"], "at": "skills/lineage/SKILL.md:61"}, {"args": ["legacy_dw", "--table", "DW.DIM_CUSTOMER"], "at": "skills/lineage/SKILL.md:62"}]},
+    "ds profile": {"flags": [], "uses": [{"args": ["legacy_dw"], "at": "skills/collect/SKILL.md:198"}]},
+    "ds scan": {"flags": [], "uses": [{"args": ["legacy_dw"], "at": "skills/collect/SKILL.md:197"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/collect/SKILL.md:208"}, {"args": [], "at": "skills/lineage/SKILL.md:73"}, {"args": [], "at": "skills/plan/SKILL.md:103"}]},
+    "migration plan": {"flags": ["--hub-min-component-size", "--hub-min-readers", "--max-group-size"], "uses": [{"args": ["<ds>", "--hub-min-component-size", "10", "--hub-min-readers", "4", "--max-group-size", "8"], "at": "references/plan-tuning.md:77"}, {"args": [], "at": "scripts/infa_plan.py:3"}, {"args": ["legacy_dw"], "at": "skills/plan/SKILL.md:31"}, {"args": ["legacy_dw", "--hub-min-component-size", "10", "--hub-min-readers", "4", "--max-group-size", "8"], "at": "skills/plan/SKILL.md:38"}]},
+    "migration show": {"flags": [], "uses": [{"args": ["<ds>:migration-plan:latest"], "at": "references/plan-tuning.md:11"}, {"args": ["<ds>:migration-plan:latest"], "at": "scripts/infa_plan.py:15"}, {"args": [], "at": "skills/plan/SKILL.md:67"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

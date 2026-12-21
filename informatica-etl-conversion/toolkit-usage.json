@@ -1,0 +1,13 @@
+{
+  "commands": {
+    "agent": {"flags": [], "uses": [{"args": ["*"], "at": "skills/wave/SKILL.md:110"}]},
+    "agent discovery": {"flags": ["--output", "--resolve"], "uses": [{"args": ["--resolve"], "at": "scripts/review_queue.py:54"}, {"args": ["<target-ds>", "$f", "--output", "$WAVE/discovery-out/$name"], "at": "skills/wave/SKILL.md:255"}, {"args": ["<target-ds>", "$f", "--resolve", "$contract"], "at": "skills/wave/SKILL.md:364"}]},
+    "agent etl-extract": {"flags": ["--dry-run", "--etl-platform", "--source-dialect", "--target-platform"], "uses": [{"args": ["$SRC", "--etl-platform=informatica-pc", "--source-dialect=<oracle|mssql|teradata|snowflake|databricks>", "--target-platform=<SNOWFLAKE|DATABRICKS>", "--dry-run"], "at": "skills/wave/SKILL.md:196"}, {"args": ["$SRC", "--etl-platform=informatica-pc", "--source-dialect=<d>", "--target-platform=<SNOWFLAKE|DATABRICKS>", "[--tool=SQL"], "at": "skills/wave/SKILL.md:217"}]},
+    "agent pipeline-build": {"flags": ["--contract", "--output"], "uses": [{"args": ["<target-ds>", "--contract", "$contract", "--output", "$WAVE/pipeline-out/$name"], "at": "skills/wave/SKILL.md:390"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/wave/SKILL.md:416"}]},
+    "migration plan": {"flags": [], "uses": [{"args": [], "at": "scripts/infa_plan.py:3"}]},
+    "migration show": {"flags": [], "uses": [{"args": ["<ds>:migration-plan:latest"], "at": "scripts/infa_plan.py:15"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

@@ -1,0 +1,12 @@
+{
+  "commands": {
+    "agent": {"flags": [], "uses": [{"args": ["*"], "at": "skills/build/SKILL.md:29"}, {"args": ["*"], "at": "skills/discover/SKILL.md:37"}]},
+    "agent discovery": {"flags": ["--output", "--resolve"], "uses": [{"args": ["<datasource>", "<spec.yaml>"], "at": "references/spec-schema.md:3"}, {"args": ["--resolve"], "at": "scripts/review_queue.py:54"}, {"args": [], "at": "skills/discover/SKILL.md:8"}, {"args": ["<datasource>", "specs/<name>.yaml", "--output", "./discovery-out/<name>"], "at": "skills/discover/SKILL.md:58"}, {"args": ["<datasource>", "$f", "--output", "./discovery-out/$name"], "at": "skills/discover/SKILL.md:66"}, {"args": ["<datasource>", "specs/$(basename $d).yaml", "--resolve", "$d/data-contract.json"], "at": "skills/discover/SKILL.md:204"}]},
+    "agent pipeline-build": {"flags": ["--contract", "--output"], "uses": [{"args": [], "at": "references/spec-schema.md:6"}, {"args": [], "at": "skills/build/SKILL.md:8"}, {"args": [], "at": "skills/build/SKILL.md:43"}, {"args": ["<datasource>", "--contract", "$d/data-contract.json", "--output", "./pipeline-out/$name"], "at": "skills/build/SKILL.md:67"}]},
+    "datagen jdbc": {"flags": [], "uses": [{"args": ["<datasource>", "pipeline-out/<name>/mockdata/datagen-spec.yaml"], "at": "skills/build/SKILL.md:112"}]},
+    "ds exec": {"flags": ["--file"], "uses": [{"args": ["<datasource>", "--file", "pipeline-out/<name>/transforms/ddl/create_<name>.sql"], "at": "skills/build/SKILL.md:109"}, {"args": ["<datasource>", "--file"], "at": "skills/build/SKILL.md:118"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/build/SKILL.md:122"}, {"args": [], "at": "skills/discover/SKILL.md:240"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

@@ -125,18 +125,36 @@ compares that range with `toolkit --version` and, on an older release, tells you
     its dependents' ranges fails here. It also flags plugin directories missing from the
     marketplace, a top-level `bin/`, and plugins with no install line in this README. Every
     plugin that runs the toolkit (`toolkit-core` and everything depending on it) needs a
-    `toolkit.json`, `{"version": "<npm-style range>"}`, and the range must parse.
+    `toolkit.json`, `{"version": "<npm-style range>"}`, and the range must parse. Each of
+    those plugins also commits a `toolkit-usage.json`: every `toolkit ...` call its skills,
+    references and scripts make, with the flags and the file:line of each. The check fails
+    when the file no longer matches what
+    [`.github/scripts/toolkit_usage.py`](.github/scripts/toolkit_usage.py) extracts; rerun that
+    script and commit the result whenever you edit a toolkit call (or a line above one).
   - The current public Toolkit CLI release, installed by
     [`.github/actions/setup-toolkit`](.github/actions/setup-toolkit/action.yml) (Java 25, cached
     by version), must run and fall inside `toolkit-core`'s `toolkit.json` range. A new toolkit
     release outside the range fails this until the ranges are updated.
-  - Each `<plugin>/tests/` directory, run as a standard-library `unittest` suite on Linux and
-    Windows, under Python 3.9 and the current Python.
+  - The contract check,
+    [`.github/scripts/check_toolkit_contract.py`](.github/scripts/check_toolkit_contract.py):
+    every call in every `toolkit-usage.json`, checked against the `cli-surface.json` the
+    current release publishes at `https://repo.phdata.io/toolkit-cli/<version>/` (its commands,
+    options and enum values). It reports unknown commands, unknown options and enum values the
+    release does not accept, with the file:line of each. A release that publishes no
+    `cli-surface.json` fails the check (exit 3); releases before the toolkit started publishing
+    it have none. Until a release in range carries the file, the job is off on pull requests:
+    set the repository variable `TOOLKIT_CONTRACT_CHECK` to `true` to turn it on. A manual
+    run of the workflow always includes it.
+  - Each `<plugin>/tests/` directory, and `.github/tests/` for the CI scripts, run as a
+    standard-library `unittest` suite on Linux and Windows, under Python 3.9 and the current
+    Python.
 
   Run the same checks locally before opening a PR:
   `claude plugin validate --strict <plugin-dir>`, then
+  `python3 .github/scripts/toolkit_usage.py` (if you touched a toolkit call), then
   `python3 .github/scripts/check_marketplace.py`, then
-  `python3 -m unittest discover -s <plugin-dir>/tests`.
+  `python3 -m unittest discover -s <plugin-dir>/tests`. To check the calls against a release's
+  CLI: `python3 .github/scripts/check_toolkit_contract.py --surface <version|latest|file>`.
 - **Eval suites run locally, not in CI.** A `<plugin>/evals/` suite needs an API key, costs a few
   dollars per run, and is graded partly by an LLM judge that varies from run to run. Run it
   before asking for review when a change touches skills; the suite's `evals/README.md` has the
