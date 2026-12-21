@@ -1,0 +1,20 @@
+{
+  "approvedByHuman": false,
+  "sourceToTarget": {
+    "humanReviewItems": [
+      {
+        "description": "[LOW CONFIDENCE] Target column order_dt maps to RAW.ORDERS.ORDER_TS via TO_DATE(ORDER_TS, 'MM/DD/YYYY') at confidence 0.48",
+        "comment": ""
+      },
+      {
+        "description": "[UNMAPPED] Target column promo_code has no source candidate",
+        "comment": "Leave it NULL: promotions are not migrated."
+      },
+      {
+        "description": "[LOAD STRATEGY] Inferred INCREMENTAL_MERGE on key order_id; confirm the source never deletes rows",
+        "comment": "Rows are deleted upstream; use a full refresh.",
+        "resolverNote": "The comment contradicts the spec's materialization; restate it as a load strategy."
+      }
+    ]
+  }
+}

@@ -119,9 +119,10 @@ class RunAll(Base):
         self.assertIn("TOOLKIT_AUTH_TOKEN", report["skipped"][0]["reason"])
 
     def test_pending_flows_are_listed_as_skipped(self):
-        report = toolkit_smoke.Runner(self.toolkit, self.work, ["toolkit-pipeline"]).run_all()
-        self.assertEqual(report["skipped"], [{"plugin": "toolkit-pipeline",
-                                              "reason": toolkit_smoke.PENDING["toolkit-pipeline"]}])
+        with mock.patch.dict(toolkit_smoke.PENDING, {"some-plugin": "flow not written yet"}):
+            report = toolkit_smoke.Runner(self.toolkit, self.work, ["some-plugin"]).run_all()
+        self.assertEqual(report["skipped"], [{"plugin": "some-plugin",
+                                              "reason": "flow not written yet"}])
 
 
 class EntryPoint(Base):

@@ -11,8 +11,8 @@ both.
 
 ```
 a directory of exported PowerCenter XML  →  copied in as informatica-xml/
-   │   /informatica-assessment:collect — analyzer recon (export completeness),
-   │   collect etl, optional legacy source-database scan
+   │   /informatica-assessment:collect — size the corpus, collect etl,
+   │   optional legacy source-database scan
    ▼
 toolkit ds lineage <legacy-ds>
    │   /informatica-assessment:lineage — parse-failure triage, spot checks
@@ -32,7 +32,7 @@ sets the SQL dialect is enough for the whole assessment.
 
 | Skill | Purpose |
 |---|---|
-| `/informatica-assessment:collect` | Copy in the corpus, size it, pick a route; analyzer reconnaissance; `collect etl`; optional legacy source-DB scan |
+| `/informatica-assessment:collect` | Copy in the corpus, size it, pick a route; `collect etl`; optional legacy source-DB scan |
 | `/informatica-assessment:lineage` | Extract lineage, triage SQL parse failures, spot-check dataflows |
 | `/informatica-assessment:plan` | Cut and tune the wave plan with `migration plan` |
 
@@ -103,5 +103,5 @@ deliberately **not** wrapped here — use the CLI directly, or a future sibling 
 is specific on purpose: a generic ETL-assessment plugin invites wandering off the documented
 path.
 
-Orchestration is not part of the plan. `analyzer-out/dependency.txt` from the collect step is
+Orchestration is not part of the plan. The workflow XML (`wkf_*`) in `informatica-xml/` is
 the workflow → session → mapping record, and rebuilding schedules from it is a manual exercise.

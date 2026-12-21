@@ -99,5 +99,5 @@ sibling plugin. The naming is specific on purpose: a generic ETL-conversion plug
 wandering off the documented path.
 
 Within a converted wave, orchestration is not generated: `agent etl-extract` works at mapping
-level and doesn't capture workflow or session names. `analyzer-out/dependency.txt` from
-`/informatica-assessment:collect` is the record for rebuilding schedules by hand.
+level and doesn't capture workflow or session names. The workflow XML (`wkf_*`) in the
+corpus is the record for rebuilding schedules by hand.

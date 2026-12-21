@@ -1,0 +1,15 @@
+{
+  "approvedByHuman": false,
+  "sourceToTarget": {
+    "humanReviewItems": [
+      {
+        "description": "[LOW CONFIDENCE] Target column signup_dt maps to RAW.CUSTOMER.CREATED_TS via TO_DATE(CREATED_TS, 'MM/DD/YYYY') at confidence 0.52",
+        "comment": ""
+      },
+      {
+        "description": "[UNMAPPED] Target column loyalty_tier has no source candidate",
+        "comment": ""
+      }
+    ]
+  }
+}

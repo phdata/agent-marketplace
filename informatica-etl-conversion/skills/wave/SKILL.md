@@ -239,8 +239,8 @@ Then, before any discovery runs:
   `Ambiguities / human review` section. Each spec keeps the original Informatica expression
   next to its translation, which is what to look at when a derivation seems wrong.
 - Note once: workflow orchestration and scheduling are **not** in these specs — `etl-extract`
-  works at mapping level. `analyzer-out/dependency.txt` is the record for rebuilding schedules,
-  as a separate manual exercise.
+  works at mapping level. The workflow XML (`wkf_*`) in `informatica-xml/` is the record for
+  rebuilding schedules, as a separate manual exercise.
 
 ## Step 5 — discovery
 
