@@ -229,5 +229,36 @@ class CommandLine(unittest.TestCase):
         self.assertEqual([t["table"] for t in json.loads(proc.stdout)["tables"]], ["orders"])
 
 
+
+class ReleaseFacts(unittest.TestCase):
+    """fixtures/release-0.122.1-sqlite-facts.json is what the published Toolkit CLI 0.122.1
+    rendered in the tier 1 smoke run on 2026-12-21: .github/tier1/snowflake-iceberg-design/
+    legacy.sql profiled with config/iceberg-profile.conf. It pins the release's snapshot shape,
+    where the fixture above came from a development build."""
+
+    def setUp(self):
+        path = os.path.join(HERE, "fixtures", "release-0.122.1-sqlite-facts.json")
+        with open(path, encoding="utf-8") as f:
+            report = run(json.load(f), "--today", "2026-12-21")
+        self.tables = {t["table"]: t for t in report["tables"]}
+
+    def test_every_table_is_sized(self):
+        self.assertEqual({n: t["rows"] for n, t in self.tables.items()},
+                         {"customer": 200, "orders": 5000, "region": 3})
+        self.assertEqual({t["size_class"] for t in self.tables.values()}, {"small"})
+
+    def test_grain_metrics_come_through_the_release(self):
+        order_date = by_name(self.tables["orders"]["time_columns"], "column", "order_date")
+        self.assertEqual((order_date["distinct_days"], order_date["rows_last_365d"]), (942, 1440))
+        self.assertLess(order_date["distinct_days"], order_date["span_days"])
+        self.assertEqual(order_date["rate_basis"], "last 365 days")
+
+    def test_types_and_notes(self):
+        types = {c["column"]: c["iceberg_type"] for c in self.tables["orders"]["types"]}
+        self.assertEqual(types["shipped_at"], "TIMESTAMP_LTZ(6)")
+        self.assertEqual(types["amount"], "NUMBER(38,0)")
+        self.assertIn("no DATE/TIMESTAMP column: no time partition possible",
+                      self.tables["region"]["notes"])
+
 if __name__ == "__main__":
     unittest.main()

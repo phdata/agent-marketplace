@@ -8,11 +8,13 @@ step names that place (an "anchor": a file and a piece of text in it), and a fin
 as <plugin>/<file>:<line>. An anchor that is no longer in its file is a finding too, so a skill
 edit cannot leave its flow silently testing a command nobody runs any more.
 
-Nothing here connects to a database or calls an LLM. The toolkit needs an auth token for every
+Nothing here calls an LLM or connects to a remote database (snowflake-iceberg-design profiles a
+local SQLite file it builds from a committed SQL script). The toolkit needs an auth token for every
 command (TOOLKIT_AUTH_TOKEN, or authToken in the global ~/.toolkit/toolkit.conf); without one
 the whole tier is skipped with that reason, since a run could only fail.
 """
 
+import json
 import os
 import re
 import shutil
@@ -265,19 +267,156 @@ def flow_toolkit_datagen(flow):
             continue
 
 
+def flow_informatica_assessment(flow):
+    """collect etl, ds lineage --offline, migration plan -> infa_plan.py on three synthetic
+    PowerCenter mappings, where m_fact_orders reads what the other two load."""
+    ds, plugin = "legacy_dw", flow.plugin
+    collect, lineage, plan = "skills/collect/SKILL.md", "skills/lineage/SKILL.md", "skills/plan/SKILL.md"
+    project = flow.project("project", stub_conf(ds, "jdbc:oracle:thin:@localhost:1521/LEGACY"))
+    shutil.copytree(str(FIXTURES / plugin / "informatica-xml"), str(project / "informatica-xml"))
+    flow.script("infa_corpus.py count", plugin + "/scripts/infa_corpus.py", ["count"], project,
+                [flow.anchor(collect, "infa_corpus.py count")], [r"^3$"])
+    flow.toolkit("collect etl", ["collect", "etl", ds, "--type=INFORMATICA", "-i", "informatica-xml",
+                                 "--replace-all"], project,
+                 [flow.anchor(collect, "toolkit collect etl legacy_dw --type=INFORMATICA "
+                                       "-i informatica-xml --replace-all")],
+                 [r"ETL import complete: 3 package\(s\), [1-9]\d* SQL fragment\(s\)", r"^Endpoint types: "])
+    lineage_at = [flow.anchor(lineage, "toolkit ds lineage legacy_dw --offline")]
+    out = flow.toolkit("ds lineage --offline", ["ds", "lineage", ds, "--offline"], project, lineage_at,
+                       [r"^Patterns failed: (\d+)", r"^Lineage edges created: [1-9]",
+                        r"^Parse success rate: ", r"^Tables enriched: [1-9]"])
+    failed = int(re.search(r"^Patterns failed: (\d+)", out, re.M).group(1))
+    flow.check(failed == 0, "ds lineage --offline", "%d fixture SQL override(s) no longer parse"
+               % failed, lineage_at, out)
+    flow.toolkit("migration plan", ["migration", "plan", ds], project,
+                 [flow.anchor(plan, "toolkit migration plan legacy_dw")], [r"Plan written to"])
+
+    script = plugin + "/scripts/infa_plan.py"
+    flow.script("infa_plan.py summary", script, ["summary", ds], project,
+                [flow.anchor(plan, "infa_plan.py summary")],
+                [r"^waveCount\s+[2-9]", r"^unparsedPatternCount\s+0$"])
+    groups_at = [flow.anchor(plan, "infa_plan.py groups")]
+    out = flow.script("infa_plan.py groups", script, ["groups", ds], project, groups_at,
+                      [r"^\d+\t.+\t\d+\t\d+$"])
+    waves = {}
+    for wave, group, mappings in (line.split("\t")[:3] for line in out.splitlines() if line.strip()):
+        if mappings == "0":
+            continue
+        names = flow.script("infa_plan.py processes", script, ["processes", ds, wave, group],
+                            project, groups_at).split()
+        waves.update((name, int(wave)) for name in names)
+    flow.check(sorted(waves) == ["m_dim_customer", "m_fact_orders", "m_stg_orders"],
+               "infa_plan.py processes", "expected the three fixture mappings, got %s"
+               % sorted(waves), groups_at, out)
+    flow.check(waves["m_fact_orders"] > max(waves["m_stg_orders"], waves["m_dim_customer"]),
+               "infa_plan.py groups", "m_fact_orders reads what the other two mappings load, "
+               "but its wave is not later than theirs: %s" % waves, groups_at, out)
+
+
+def flow_alteryx_etl_conversion(flow):
+    """agent etl-extract --etl-platform=alteryx --dry-run -v on one synthetic workflow that calls
+    one synthetic macro, checking each line the convert skill reads out of the dry run."""
+    skill = "skills/convert/SKILL.md"
+    # etl-extract runs from a toolkit project, as the skill's preflight makes sure of.
+    project = flow.project("project", stub_conf("unused", "jdbc:sqlite:unused.db"))
+    shutil.copytree(str(FIXTURES / flow.plugin / "alteryx-workflows"), str(project / "alteryx-workflows"))
+    dry_at = flow.anchor(skill, "--dry-run -v 2>&1 | tee alteryx-out/etl-extract-dryrun.log")
+    filtered = r"(\d+) filtered out by platform heuristics"
+    counts = r"(\d+) Alteryx target\(s\) in (\d+) workflow\(s\), (\d+) expression\(s\)"
+    out = flow.toolkit("etl-extract --dry-run", [
+        "agent", "etl-extract", "alteryx-workflows", "--etl-platform=alteryx",
+        "--source-dialect=oracle", "--target-platform=snowflake", "--dry-run", "-v"], project, [dry_at],
+        [r"^Tasks that would run:", filtered, r"0 expression requests",
+         r"Expected LLM calls: up to 0 expression batch\(es\)", counts])
+    flow.check("  - sales_daily -> FACT_SALES" in out, "etl-extract --dry-run",
+               "task 'sales_daily -> FACT_SALES' missing from 'Tasks that would run:'",
+               [flow.anchor(skill, "`- <workflow> -> <target>`")], out)
+    flow.check(re.search(filtered, out).group(1) == "1", "etl-extract --dry-run",
+               "expected 1 filtered out (the workflow's CSV output)",
+               [flow.anchor(skill, "`N filtered out by platform heuristics`")], out)
+    # 4 = the workflow's two Formula fields and its Filter, plus the macro's Formula: the macro
+    # was inlined.
+    flow.check(re.search(counts, out).groups() == ("1", "1", "4"), "etl-extract --dry-run",
+               "expected 1 target in 1 workflow with 4 expressions (3 if the macro did not inline)",
+               [flow.anchor(skill, 'grep "Alteryx target(s)" alteryx-out/etl-extract-dryrun.log')], out)
+
+
+def flow_snowflake_iceberg_design(flow):
+    """ds profile with the plugin's grain overlay on a SQLite database built from legacy.sql,
+    ds codegen with the facts template, then iceberg_sizing.py."""
+    import sqlite3
+    ds, plugin, skill = "legacy", flow.plugin, "skills/profile/SKILL.md"
+    overlay = ['ds { include classpath("tools/ds/profile.conf") }', 'include "tools/ds/iceberg-profile.conf"']
+    overlay_at = [flow.anchor(skill, line) for line in overlay]
+    project = flow.project("project", stub_conf(ds, "jdbc:sqlite:legacy.db") + "\n".join(overlay) + "\n")
+    (project / "tools" / "ds").mkdir(parents=True)
+    shutil.copy(str(REPO / plugin / "config" / "iceberg-profile.conf"), str(project / "tools" / "ds"))
+    db = sqlite3.connect(str(project / "legacy.db"))
+    try:
+        db.executescript((FIXTURES / plugin / "legacy.sql").read_text(encoding="utf-8"))
+        days, recent = db.execute("SELECT COUNT(DISTINCT order_date), SUM(order_date >= "
+                                  "DATE('now', '-365 days')) FROM orders").fetchone()
+    finally:
+        db.close()
+    flow.toolkit("ds profile", ["ds", "profile", ds, "--filter", "*"], project,
+                 [flow.anchor(skill, "toolkit ds profile <ds> --filter '<glob>'")] + overlay_at,
+                 [r"Created profile snapshot for data source legacy"])
+    facts = project / "iceberg-design" / ds / "facts"
+    codegen_at = [flow.anchor(skill, "toolkit ds codegen <ds>:profile:latest --target snowflake")]
+    flow.toolkit("ds codegen", ["ds", "codegen", ds + ":profile:latest", "--target", "snowflake",
+                                "--templates", str(REPO / plugin / "templates" / "facts"), "-o", str(facts)],
+                 project, codegen_at)
+    flow.check((facts / "iceberg-facts.json").is_file(), "ds codegen",
+               "no iceberg-facts.json rendered from templates/facts", codegen_at)
+    script, args = plugin + "/scripts/iceberg_sizing.py", [str(facts / "iceberg-facts.json")]
+    sizing_at = [flow.anchor(skill, 'iceberg_sizing.py "$PROJ/iceberg-design/<ds>/facts/iceberg-facts.json" '
+                                    "--format text")]
+    json_at = [flow.anchor("skills/recommend/SKILL.md",
+                           'iceberg_sizing.py "$OUT/facts/iceberg-facts.json" > "$OUT/sizing.json"')]
+    out = flow.script("iceberg_sizing.py", script, args, project, json_at)
+    try:
+        tables = {t["table"]: t for t in json.loads(out)["tables"]}
+        order_date = next(c for c in tables["orders"]["time_columns"] if c["column"] == "order_date")
+    except (ValueError, KeyError, StopIteration):
+        flow.check(False, "iceberg_sizing.py", "no orders.order_date time column in the JSON report",
+                   json_at, out)
+    flow.check(sorted(tables) == ["customer", "orders", "region"], "iceberg_sizing.py",
+               "expected the tables customer, orders and region, got %s" % sorted(tables), json_at, out)
+    # Both grain metrics come from config/iceberg-profile.conf: null means the overlay did not apply.
+    flow.check((order_date["distinct_days"], order_date["rows_last_365d"]) == (days, recent),
+               "iceberg_sizing.py", "orders.order_date grain metrics %s, expected (%d, %d) from the "
+               "database" % ((order_date["distinct_days"], order_date["rows_last_365d"]), days, recent),
+               ["%s/config/iceberg-profile.conf" % plugin] + json_at, out)
+    flow.script("iceberg_sizing.py --format text", script, args + ["--format", "text"], project,
+                sizing_at, [r"^orders\s+rows=5000\b", r"^\s+time order_date\s+days=%d/" % days])
+
+
+def flow_toolkit_pipeline(flow):
+    """review_queue.py list on two synthetic data contracts. No toolkit command: tier 2 (a real
+    discovery run) does not exist yet to save a contract from, so the fixture follows the shape
+    the plugin's skills document (sourceToTarget.humanReviewItems[] of description, comment and
+    resolverNote) and checks the script's grouping, not the toolkit."""
+    project = flow.project("project", None)
+    shutil.copytree(str(FIXTURES / flow.plugin / "discovery-out"), str(project / "discovery-out"))
+    flow.script("review_queue.py list", flow.plugin + "/scripts/review_queue.py", ["list"], project,
+                [flow.anchor("skills/discover/SKILL.md", "python3 <plugin>/scripts/review_queue.py list")],
+                [r"^5 review item\(s\) across 3 distinct question\(s\)$",
+                 r"^#1  2x  \[LOW CONFIDENCE\]", r"^      contracts: dim_customer, fact_sales$",
+                 r"1 NOT APPLIED - read the resolver note"])
+
+
 FLOWS = {
     "sql-migration-assessment": flow_sql_migration_assessment,
     "procedure-etl-conversion": flow_procedure_etl_conversion,
     "toolkit-core": flow_toolkit_core,
     "toolkit-datagen": flow_toolkit_datagen,
+    "informatica-assessment": flow_informatica_assessment,
+    "alteryx-etl-conversion": flow_alteryx_etl_conversion,
+    "snowflake-iceberg-design": flow_snowflake_iceberg_design,
+    "toolkit-pipeline": flow_toolkit_pipeline,
 }
-# Tier 1 flows that are planned but not written yet; listed in the report as skipped.
-PENDING = {
-    "informatica-assessment": "flow not written yet (follow-up PR)",
-    "alteryx-etl-conversion": "flow not written yet (follow-up PR)",
-    "snowflake-iceberg-design": "flow not written yet (follow-up PR)",
-    "toolkit-pipeline": "flow not written yet (follow-up PR)",
-}
+# Tier 1 flows that are planned but not written yet: {plugin: reason}, listed as skipped.
+PENDING = {}
 
 
 class Runner:

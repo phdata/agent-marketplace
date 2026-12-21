@@ -25,9 +25,7 @@ Format facts that affect extraction, all handled rather than needing cleanup:
   missing and column derivations come out incomplete.
 
 What a complete export contains, and what to ask the exporter for when something is missing, is
-in `references/corpus-guide.md` in the informatica-assessment plugin. The analyzer scan in
-`/informatica-assessment:collect` is the real completeness check — worth running even on the
-direct path, since it is free and needs no datasource.
+in `references/corpus-guide.md` in the informatica-assessment plugin.
 
 ## Wave directory layout
 

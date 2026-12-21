@@ -155,13 +155,16 @@ compares that range with `toolkit --version` and, on an older release, tells you
   toolkit wrote (for example `collect script`, `ds lineage --offline` and `migration plan`, then
   `plan.py`). Every step runs a command the way the plugin's SKILL.md tells the agent to, and a
   failure names that SKILL.md line; a flow whose skill line has changed fails too, so the flow
-  gets updated with it. Nothing connects to a database and no LLM is called, but every toolkit
-  command needs an auth token, so the workflow uses the `TOOLKIT_AUTH_TOKEN` repository secret
-  and fails without it. Fork PRs, which GitHub gives no secrets, skip tier 1 with a warning. It
-  runs on PRs that touch skills, scripts, references, templates, configs or `toolkit.json`;
-  daily when `latest` names a release that has not yet passed; and by hand for any version. Flows exist so far for
-  sql-migration-assessment, procedure-etl-conversion, toolkit-core and toolkit-datagen; the
-  others are listed as skipped.
+  gets updated with it. Nothing connects to a remote database and no LLM is called, but every
+  toolkit command needs an auth token, so the workflow uses the `TOOLKIT_AUTH_TOKEN` repository
+  secret and fails without it. Fork PRs, which GitHub gives no secrets, skip tier 1 with a
+  warning. It runs on PRs that touch skills, scripts, references, templates, configs or
+  `toolkit.json`; daily when `latest` names a release that has not yet passed; and by hand for
+  any version. Flows exist for every plugin except informatica-etl-conversion. Two of them have
+  caveats. snowflake-iceberg-design profiles a SQLite database that the run builds from
+  `legacy.sql` (the only flow that connects to a database, a local file). toolkit-pipeline runs
+  `review_queue.py` on hand-written data contracts and no toolkit command, because contracts come
+  from `agent discovery`, which needs a live warehouse and an LLM.
 
   Tiers 0 and 1 share one entry point that needs nothing from this repository's workflows, so
   the toolkit's deployment can run it on a build before publishing:

@@ -13,7 +13,7 @@ export is out of scope here; assessing what arrived is the job.
   extraction sees ports whose definitions are missing, and column derivations come out
   incomplete.
 - **Workflow XML** (`wkf_*`) — not converted, but it carries the workflow → session → mapping
-  tree that the analyzer reports and that is the only orchestration record available later.
+  tree, the only orchestration record available later.
   Also how sessions' `Target Table Name` overrides are discovered.
 
 ## Layout, and why it matters
@@ -47,15 +47,14 @@ corpus and re-imported with `--replace-all` instead.
 
 ## Checking what arrived
 
-The analyzer scan in `/informatica-assessment:collect` is the completeness check. Two of
-its console findings decide whether the corpus is worth planning from:
+Three checks along the way show whether the corpus is worth planning from:
 
-- **Mappings referenced in the workflows without a mapping file** — the export is incomplete.
-  Go back to whoever produced it and ask for those mappings before assessing; the plan can only
-  be as complete as the corpus, and missing mappings silently shrink the waves.
-- **Orphaned mapping files not referenced by workflows** — mappings nothing schedules. Often
-  genuinely dead code worth excluding from the migration, sometimes a sign the workflow XML was
-  left out of the export. Which one it is, is a question for the people who own the mappings.
+- **The mapping count** (`infa_corpus.py count` in `/informatica-assessment:collect`) against
+  what whoever exported it expects. Missing mappings silently shrink the waves, so ask for them
+  before assessing; the plan can only be as complete as the corpus.
+- **What `collect etl` reports**: packages imported, SQL fragments, and the endpoint types.
+- **The lineage spot checks** in `/informatica-assessment:lineage`: a whole branch missing from
+  a table the user knows well means the export is incomplete.
 
 Also worth confirming with whoever exported: whether it covers the **whole** scope or one
 folder of a larger repository, and whether it came from the production repository or a
@@ -69,7 +68,7 @@ development one that has drifted.
   this plugin's file matching handle both.
 - Case varies (`.xml` and `.XML`); scanning is case-insensitive.
 - A file that fails to parse is warned about and skipped, not fatal — the warning appears only
-  on the console, which is why the skills tee their command output.
+  on the console, so read the command's output rather than only its summary.
 - Non-XML files in the directory are ignored, so an export shipped alongside logs or READMEs
   needs no cleaning.
 

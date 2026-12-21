@@ -1,6 +1,6 @@
 ---
 name: collect
-description: Copy in a supplied directory of exported Informatica PowerCenter XML and import it into the toolkit with collect etl, after analyzer reconnaissance that checks the export for completeness, plus an optional legacy source-database scan. Use when starting an Informatica conversion assessment, when the user has a directory of PowerCenter exports to analyze, or asks how to get Informatica mappings into the toolkit.
+description: Copy in a supplied directory of exported Informatica PowerCenter XML and import it into the toolkit with collect etl, plus an optional legacy source-database scan. Use when starting an Informatica conversion assessment, when the user has a directory of PowerCenter exports to analyze, or asks how to get Informatica mappings into the toolkit.
 ---
 
 # Collect: PowerCenter XML → toolkit ETL store
@@ -55,7 +55,7 @@ informatica-xml/
   FINANCE_DW/    ...
 ```
 
-A flat export works too — pass `--folder <name>` at Step 5 if the repository folder matters.
+A flat export works too — pass `--folder <name>` at Step 4 if the repository folder matters.
 Once copied, don't rename directories inside `informatica-xml/`: process ids are derived from
 those names, so renaming after an import can renumber a plan that waves are already running
 against.
@@ -63,8 +63,7 @@ against.
 Take a quick look before going further: mapping files present, workflow XML (`wkf_*`) included,
 and dependencies (sources, targets, mapplets) either inline or as sibling files. What a usable
 corpus contains, and what to ask the exporter for when something's missing, is in the plugin's
-`references/corpus-guide.md` (two levels up from this skill's directory). Step 3's analyzer scan
-is the real completeness check.
+`references/corpus-guide.md` (two levels up from this skill's directory).
 
 ## Step 2 — size the corpus and pick a route
 
@@ -99,10 +98,9 @@ is the safer default — it's free, needs no LLM, and the plan can simply be ign
 
 Say which route was chosen before continuing.
 
-- **Direct conversion** — do Step 3 (the analyzer scan is a free completeness check worth
-  having either way) and stop there. Steps 4–6 exist to feed lineage and the plan; `agent
+- **Direct conversion** — stop here. Steps 3–5 exist to feed lineage and the plan; `agent
   etl-extract` reads the XML directly and never touches the collect store or a datasource.
-  Then go straight to `/informatica-etl-conversion:wave` and tell it there's no plan.
+  Go straight to `/informatica-etl-conversion:wave` and tell it there's no plan.
 - **Full assessment** — continue through every step below.
 
 Converting is the separate **informatica-etl-conversion** plugin, which needs an LLM and an
@@ -111,34 +109,7 @@ rather than at the end — if it isn't installed, the user wants to know before 
 assessment. It reads this skill's `informatica-xml/` corpus and `:plan`'s output straight off
 disk, so nothing has to be handed over.
 
-## Step 3 — analyzer reconnaissance (optional, recommended)
-
-```bash
-mkdir -p analyzer-out
-toolkit analyzer scan --type=INFORMATICA informatica-xml --output analyzer-out 2>&1 \
-    | tee analyzer-out/scan-console.log
-```
-
-The `tee` matters: the two most useful findings are printed to the console and stored nowhere.
-
-Surface to the user:
-
-- **Mappings referenced in the workflows without a mapping file** — the export is incomplete.
-  Ask whoever produced it for those mappings before assessing; the plan can only be as complete
-  as the corpus, and the ones missing shrink the waves silently.
-- **Orphaned mapping files not referenced by workflows** — mappings nothing schedules. Often
-  genuinely dead code worth excluding from the migration, sometimes a sign the workflow XML was
-  left out of the export. Which one it is, is a question for the people who own the mappings.
-- Estate metrics (workflows/sessions/mappings/transforms/sources/targets) and the complexity
-  band, plus `analyzer-out/dependency.txt` — the workflow → session → mapping tree, which is
-  the only orchestration record in the whole workflow (`etl-extract` does not capture workflow
-  names).
-
-Caveat worth stating once: the analyzer attaches sources and targets per *file*, so a file
-holding several mappings over-reports each one's tables. Trust the plan (Step 5 onward) for
-per-mapping table lists.
-
-## Step 4 — datasource for the legacy database
+## Step 3 — datasource for the legacy database
 
 The legacy source's SQL dialect must be one of **databricks, mssql, oracle, snowflake,
 teradata** — those are the dialects the collect store can parse. Anything else: stop and
@@ -170,7 +141,7 @@ explain that these mappings can't be collected today.
   `jdbc:teradata://localhost/DATABASE=DB`, snowflake `jdbc:snowflake://localhost`,
   databricks `jdbc:databricks://localhost`.
 
-## Step 5 — import the corpus
+## Step 4 — import the corpus
 
 ```bash
 toolkit collect etl legacy_dw --type=INFORMATICA -i informatica-xml --replace-all
@@ -189,7 +160,7 @@ Report what it prints: package count, SQL fragments imported, and the endpoint-t
 (Oracle/SQL Server/ODBC/…). One file can hold several mappings, so packages usually outnumber
 files.
 
-## Step 6 — legacy source-database scan (only with access)
+## Step 5 — legacy source-database scan (only with access)
 
 Skip entirely for stub datasources. With real read access to the *legacy source*:
 
@@ -204,8 +175,7 @@ to generic JDBC metadata — it works, with lower fidelity. The **target warehou
 scanned** in this phase.
 
 Command reference for everything above: `docs/toolkit/data-source.adoc` (`collect etl`,
-`ds scan`, datasource config and filters) and `docs/toolkit/analyzer.adoc`, both written into
-the project by `toolkit init`. Prefer them over guessing at syntax; use `--help` for exact
+`ds scan`, datasource config and filters), written into the project by `toolkit init`. Prefer them over guessing at syntax; use `--help` for exact
 flags.
 
 Then hand off to `/informatica-assessment:lineage` (full assessment) or
