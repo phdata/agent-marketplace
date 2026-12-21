@@ -1,0 +1,47 @@
+{
+  "commands": [
+    {"aliases": [], "path": "agent", "parameters": [],
+     "options": [
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]},
+    {"aliases": [], "path": "agent discovery", "parameters": [{"arity": "1", "index": "0", "label": "<datasource>", "required": true}],
+     "options": [
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "1", "enumValues": [], "names": ["--output"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--resolve"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]},
+    {"aliases": [], "path": "ds", "parameters": [],
+     "options": [
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]},
+    {"aliases": [], "path": "ds exec", "parameters": [{"arity": "1", "index": "0", "label": "<datasource>", "required": true}],
+     "options": [
+       {"arity": "0", "enumValues": [], "names": ["--dry-run"], "negatable": true, "required": false},
+       {"arity": "1", "enumValues": [], "names": ["--file"], "negatable": false, "required": false},
+       {"arity": "1", "enumValues": ["JSON", "YAML"], "names": ["--format"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "0..1", "enumValues": [], "names": ["--output", "-o"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]},
+    {"aliases": ["s"], "path": "ds scan", "parameters": [{"arity": "1", "index": "0", "label": "<datasource>", "required": true}],
+     "options": [
+       {"arity": "1..*", "enumValues": [], "names": ["--filter"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]},
+    {"aliases": [], "path": "init", "parameters": [],
+     "options": [
+       {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+       {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+     ]}
+  ],
+  "options": [
+    {"arity": "0", "enumValues": [], "names": ["--help", "-h"], "negatable": false, "required": false},
+    {"arity": "0", "enumValues": [], "names": ["--version", "-V"], "negatable": false, "required": false}
+  ],
+  "schemaVersion": 1,
+  "version": "0.200.0"
+}

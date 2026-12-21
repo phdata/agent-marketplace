@@ -1,0 +1,16 @@
+{
+  "commands": {
+    "collect history": {"flags": ["--lookback"], "uses": [{"args": ["<ds>", "--lookback", "90"], "at": "skills/collect/SKILL.md:106"}]},
+    "collect list": {"flags": [], "uses": [{"args": [], "at": "skills/collect/SKILL.md:123"}]},
+    "collect remote": {"flags": ["--types", "-o"], "uses": [{"args": ["<ds>", "--types", "PROCEDURE,VIEW,FUNCTION", "-o", "collected-sql/"], "at": "skills/collect/SKILL.md:60"}]},
+    "collect script": {"flags": ["-i"], "uses": [{"args": ["<ds>", "-i", "sql-scripts/"], "at": "skills/collect/SKILL.md:83"}]},
+    "ds lineage": {"flags": ["--export-errors", "--lookup", "--offline", "--table"], "uses": [{"args": ["<ds>", "--offline"], "at": "skills/lineage/SKILL.md:29"}, {"args": ["<ds>:scan:latest", "--offline"], "at": "skills/lineage/SKILL.md:35"}, {"args": ["<ds>", "--export-errors", "./lineage-errors"], "at": "skills/lineage/SKILL.md:64"}, {"args": ["<ds>", "--lookup", "DW.DIM_CUSTOMER"], "at": "skills/lineage/SKILL.md:85"}, {"args": ["<ds>", "--table", "DW.DIM_CUSTOMER"], "at": "skills/lineage/SKILL.md:86"}]},
+    "ds scan": {"flags": [], "uses": [{"args": ["<ds>"], "at": "skills/collect/SKILL.md:69"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "references/platform-support.md:42"}, {"args": [], "at": "references/platform-support.md:42"}, {"args": [], "at": "skills/collect/SKILL.md:33"}, {"args": [], "at": "skills/collect/SKILL.md:131"}, {"args": [], "at": "skills/lineage/SKILL.md:97"}, {"args": [], "at": "skills/plan/SKILL.md:132"}]},
+    "migration plan": {"flags": ["--hub-min-component-size", "--hub-min-readers", "--max-group-size"], "uses": [{"args": ["<ds>", "--hub-min-component-size", "10", "--hub-min-readers", "4", "--max-group-size", "8"], "at": "references/plan-tuning.md:78"}, {"args": [], "at": "scripts/plan.py:3"}, {"args": ["<ds>"], "at": "skills/plan/SKILL.md:31"}, {"args": ["<ds>", "--hub-min-component-size", "10", "--hub-min-readers", "4", "--max-group-size", "8"], "at": "skills/plan/SKILL.md:38"}]},
+    "migration show": {"flags": [], "uses": [{"args": ["<ds>:migration-plan:latest"], "at": "references/plan-tuning.md:11"}, {"args": ["<ds>:migration-plan:latest"], "at": "scripts/plan.py:38"}, {"args": [], "at": "skills/plan/SKILL.md:64"}]},
+    "sql translate": {"flags": [], "uses": [{"args": [], "at": "references/platform-support.md:175"}, {"args": [], "at": "skills/plan/SKILL.md:91"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

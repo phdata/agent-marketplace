@@ -1,0 +1,12 @@
+{
+  "commands": {
+    "codegen template": {"flags": [], "uses": [{"args": [], "at": "references/recommendation-format.md:5"}, {"args": ["$OUT/recommendations", "<plugin>/templates/ddl", "$OUT/ddl"], "at": "skills/recommend/SKILL.md:123"}]},
+    "ds codegen": {"flags": ["--target", "--templates", "-o"], "uses": [{"args": ["<ds>:profile:<ts>", "--target", "snowflake"], "at": "scripts/iceberg_sizing.py:12"}, {"args": ["<ds>:profile:latest", "--target", "snowflake", "--templates", "<plugin>/templates/facts", "-o", "$PROJ/iceberg-design/<ds>/facts"], "at": "skills/profile/SKILL.md:101"}, {"args": ["<ds>:profile:latest", "--target", "snowflake", "--templates", "<plugin>/templates/facts", "-o", "$OUT/facts"], "at": "skills/recommend/SKILL.md:38"}]},
+    "ds exec": {"flags": [], "uses": [{"args": [], "at": "skills/recommend/SKILL.md:152"}]},
+    "ds lineage": {"flags": ["--table"], "uses": [{"args": ["<ds>", "--table"], "at": "skills/recommend/SKILL.md:61"}]},
+    "ds profile": {"flags": ["--filter"], "uses": [{"args": ["<ds>", "--filter", "<glob>", "[--filter", "<glob>", "...]"], "at": "skills/profile/SKILL.md:90"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "skills/profile/SKILL.md:124"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}

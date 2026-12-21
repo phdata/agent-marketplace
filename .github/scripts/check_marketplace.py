@@ -23,7 +23,11 @@ Checks:
      has a toolkit.json beside .claude-plugin/plugin.json, {"version": "<range>"}, declaring
      the toolkit releases it supports (plugin.json has no field for external tools), and the
      range parses and matches at least one version. toolkit-core's toolkit_check.py reads the
-     same file to tell users on an unsupported toolkit what to do.
+     same file to tell users on an unsupported toolkit what to do;
+  8. every plugin with a toolkit.json has a toolkit-usage.json that matches what
+     .github/scripts/toolkit_usage.py extracts from it now. The contract check
+     (check_toolkit_contract.py) reads those files, so a stale one checks calls the plugin no
+     longer makes and misses the ones it does.
 
 Ranges, both dependency ranges and toolkit.json ranges, are parsed by
 toolkit-core/scripts/toolkit_range.py, the module toolkit_check.py uses on users' machines, so
@@ -45,6 +49,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.p
                                 TOOLKIT_CORE, "scripts"))
 sys.dont_write_bytecode = True
 from toolkit_range import parse_version, range_problem, satisfies  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import toolkit_usage  # noqa: E402
 
 
 def calls_toolkit(name, manifest):
@@ -122,6 +129,15 @@ def main(argv=None):
         manifests[name] = manifest
         if check_toolkit_json(plugin_dir, name, manifest, fail):
             toolkit_ranges += 1
+            usage_path = os.path.join(plugin_dir, toolkit_usage.USAGE_FILE)
+            try:
+                with open(usage_path, encoding="utf-8", newline="") as f:
+                    current = f.read()
+            except OSError:
+                current = None
+            if current != toolkit_usage.render(toolkit_usage.plugin_usage(plugin_dir)):
+                fail("%s: %s is stale or missing; run python3 .github/scripts/toolkit_usage.py "
+                     "and commit the result" % (name, toolkit_usage.USAGE_FILE))
 
     for child in sorted(os.listdir(root)):
         plugin_dir = os.path.join(root, child)
@@ -163,7 +179,7 @@ def main(argv=None):
         print("%d problem(s) across %d plugins" % (len(failures), len(manifests)))
         return 1
     print("ok: %d plugins, %d dependency ranges resolve, %d toolkit ranges valid, no orphans, "
-          "no bin/, README lists all" % (len(manifests), deps, toolkit_ranges))
+          "toolkit usage current, no bin/, README lists all" % (len(manifests), deps, toolkit_ranges))
     return 0
 
 

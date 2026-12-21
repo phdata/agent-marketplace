@@ -1,0 +1,19 @@
+{
+  "commands": {
+    "": {"flags": ["--help", "--version"], "uses": [{"args": ["--version"], "at": "scripts/toolkit_check.py:51"}, {"args": ["--version"], "at": "scripts/toolkit_check.py:284"}, {"args": ["--version"], "at": "scripts/toolkit_check.py:344"}, {"args": ["--version"], "at": "scripts/toolkit_range.py:2"}, {"args": ["--version"], "at": "scripts/toolkit_range.py:143"}, {"args": ["--version"], "at": "scripts/toolkit_setup.py:124"}, {"args": ["--version"], "at": "skills/setup/SKILL.md:79"}, {"args": ["--version"], "at": "skills/setup/SKILL.md:87"}, {"args": ["<command>", "--help"], "at": "skills/setup/SKILL.md:121"}]},
+    "admin extract ds": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_setup.py:19"}, {"args": [], "at": "scripts/toolkit_setup.py:277"}, {"args": [], "at": "skills/setup/SKILL.md:112"}, {"args": [], "at": "skills/setup/SKILL.md:114"}]},
+    "admin shell": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_setup.py:15"}, {"args": [], "at": "scripts/toolkit_setup.py:22"}, {"args": [], "at": "scripts/toolkit_setup.py:255"}, {"args": [], "at": "skills/setup/SKILL.md:60"}]},
+    "admin upgrade": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_check.py:53"}, {"args": [], "at": "skills/setup/SKILL.md:39"}]},
+    "agent": {"flags": [], "uses": [{"args": ["*"], "at": "skills/llm/SKILL.md:16"}, {"args": ["*"], "at": "skills/setup/SKILL.md:98"}]},
+    "auth": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_setup.py:26"}, {"args": [], "at": "skills/llm/SKILL.md:67"}, {"args": [], "at": "skills/setup/SKILL.md:92"}]},
+    "codegen": {"flags": [], "uses": [{"args": ["ask/prompt"], "at": "skills/llm/SKILL.md:16"}]},
+    "codegen ask": {"flags": [], "uses": [{"args": ["Reply with the single word: ok"], "at": "skills/llm/SKILL.md:58"}]},
+    "ds list": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_check.py:13"}, {"args": [], "at": "scripts/toolkit_check.py:431"}, {"args": [], "at": "scripts/toolkit_check.py:438"}]},
+    "ds scan": {"flags": [], "uses": [{"args": [], "at": "skills/connect/SKILL.md:13"}, {"args": ["<name>"], "at": "skills/connect/SKILL.md:110"}]},
+    "ds show": {"flags": ["--format", "-o"], "uses": [{"args": ["<name>:scan:latest", "--format", "html", "-o"], "at": "skills/connect/SKILL.md:112"}]},
+    "ds tutorial": {"flags": [], "uses": [{"args": [], "at": "skills/setup/SKILL.md:132"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "scripts/toolkit_setup.py:17"}, {"args": [], "at": "scripts/toolkit_setup.py:273"}, {"args": [], "at": "skills/connect/SKILL.md:53"}, {"args": [], "at": "skills/llm/SKILL.md:14"}, {"args": [], "at": "skills/setup/SKILL.md:111"}, {"args": [], "at": "skills/setup/SKILL.md:116"}]}
+  },
+  "generatedBy": ".github/scripts/toolkit_usage.py",
+  "schemaVersion": 1
+}
