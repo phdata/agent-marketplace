@@ -1,17 +1,17 @@
 {
   "commands": {
-    "admin extract datagen": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:306"}, {"args": [], "at": "skills/generate/SKILL.md:187"}]},
+    "admin extract datagen": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:307"}, {"args": [], "at": "skills/generate/SKILL.md:190"}]},
     "datagen": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:3"}]},
-    "datagen file": {"flags": ["--mode", "--output", "--seed"], "uses": [{"args": ["datagen/<name>-spec.yaml", "--output", "datagen/<name>-out", "--mode", "create", "--seed", "42"], "at": "skills/generate/SKILL.md:128"}]},
+    "datagen file": {"flags": ["--mode", "--output", "--seed"], "uses": [{"args": ["datagen/<name>-spec.yaml", "--output", "datagen/<name>-out", "--mode", "create", "--seed", "42"], "at": "skills/generate/SKILL.md:131"}]},
     "datagen info provider": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:54"}, {"args": ["Currency"], "at": "references/spec-cheatsheet.md:55"}, {"args": [], "at": "skills/generate/SKILL.md:68"}, {"args": ["<Name>"], "at": "skills/generate/SKILL.md:69"}]},
     "datagen info sampler": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:56"}]},
     "datagen info sink": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:57"}]},
-    "datagen jdbc": {"flags": ["--mode", "--seed"], "uses": [{"args": ["<datasource>", "datagen/<name>-spec.yaml", "--mode", "create", "--seed", "42"], "at": "skills/generate/SKILL.md:139"}]},
+    "datagen jdbc": {"flags": ["--mode", "--seed"], "uses": [{"args": ["<datasource>", "datagen/<name>-spec.yaml", "--mode", "create", "--seed", "42"], "at": "skills/generate/SKILL.md:142"}]},
     "datagen mvel": {"flags": [], "uses": [{"args": ["<spec>"], "at": "references/spec-cheatsheet.md:233"}, {"args": ["<spec>"], "at": "skills/generate/SKILL.md:91"}]},
     "datagen scan": {"flags": ["--filter", "--spec"], "uses": [{"args": [], "at": "skills/from-source/SKILL.md:8"}, {"args": ["<source-ds>", "--filter", "PROD_DB.FINANCE.*", "--spec", "datagen/<name>-spec.yaml"], "at": "skills/from-source/SKILL.md:40"}]},
-    "datagen show": {"flags": ["-o"], "uses": [{"args": ["datagen/<name>-spec.yaml", "-o", "datagen/<name>-report.html"], "at": "skills/generate/SKILL.md:113"}]},
-    "datagen validate": {"flags": ["--scale", "--seed"], "uses": [{"args": ["datagen/<name>-spec.yaml", "--scale", "0.01", "--seed", "42"], "at": "skills/generate/SKILL.md:102"}]},
-    "init": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:4"}, {"args": [], "at": "references/spec-cheatsheet.md:62"}, {"args": [], "at": "skills/generate/SKILL.md:187"}]}
+    "datagen show": {"flags": ["-o"], "uses": [{"args": ["datagen/<name>-spec.yaml", "-o", "datagen/<name>-report.html"], "at": "skills/generate/SKILL.md:116"}]},
+    "datagen validate": {"flags": ["--scale", "--seed"], "uses": [{"args": ["datagen/<name>-spec.yaml", "--scale", "1", "--seed", "42"], "at": "skills/generate/SKILL.md:102"}]},
+    "init": {"flags": [], "uses": [{"args": [], "at": "references/spec-cheatsheet.md:4"}, {"args": [], "at": "references/spec-cheatsheet.md:62"}, {"args": [], "at": "skills/generate/SKILL.md:190"}]}
   },
   "generatedBy": ".github/scripts/toolkit_usage.py",
   "schemaVersion": 1

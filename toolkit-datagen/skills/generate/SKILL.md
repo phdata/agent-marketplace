@@ -99,13 +99,16 @@ what row counts it implies per table — that is the number they will react to.
 ## Step 3 — validate small, then look at it
 
 ```bash
-toolkit datagen validate datagen/<name>-spec.yaml --scale 0.01 --seed 42
+toolkit datagen validate datagen/<name>-spec.yaml --scale 1 --seed 42
 ```
 
 `validate` generates the data and writes none of it, so it catches invalid providers, broken
 references, impossible uniqueness, and affinity mistakes in seconds. It also prints the table
-groups, the generation order, per-table row counts, and a time estimate. `--scale 0.01` keeps
-that fast; drop it for the real row counts before a large run.
+groups, the generation order, per-table row counts, and a time estimate, at the spec's real row
+counts. **Never validate below `--scale 1`.** Scaling rounds each table's `rows` down, so a small
+table (25 stores at 0.01) becomes 0 rows, and current toolkit releases then crash with
+`java.lang.ArithmeticException: / by zero` on any table generated from it. That is not a spec
+error. If a spec is too large to validate quickly, lower its biggest tables' `rows` instead.
 
 Then show the user the spec rendered:
 

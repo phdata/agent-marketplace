@@ -18,7 +18,7 @@ DDL / ORM models / a description        an existing database
 datagen/<name>-spec.yaml  ◄────────────────┘
    │   /toolkit-datagen:generate
    ▼
-toolkit datagen validate --scale 0.01   →  toolkit datagen show -o report.html
+toolkit datagen validate --scale 1      →  toolkit datagen show -o report.html
    │   catch bad providers, broken references, affinity mistakes in seconds
    ▼
 toolkit datagen file  <spec> --output <dir> --mode create --seed N     → CSV files

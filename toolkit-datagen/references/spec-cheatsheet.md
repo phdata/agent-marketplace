@@ -285,7 +285,8 @@ possible values looks like noise; 1,000 draws over 100 values looks like the cur
 - `--seed <n>` makes a run reproducible. Always pass it and report it.
 - `--scale <f>` multiplies every table's `rows` — including the 10,000 default — and does **not**
   touch `rowGenerator.range`. Child tables scale anyway, because they generate per parent row.
-  Prefer it over editing the spec: `--scale 0.01` for a quick check, `--scale 100` for volume.
+  Prefer it over editing the spec for volume (`--scale 100`). Keep it at 1 or above: below 1, a
+  small table can round to 0 rows, and current releases crash (`/ by zero`) on its children.
 - `--threads` (writer threads per table) and `--batch-size` (default 200,000) for large runs.
 - `file` writes `<qualified.table>-<batch>.csv` per table, header included, nulls as empty
   fields, values quoted only when needed. `--format` accepts `CSV` only today.

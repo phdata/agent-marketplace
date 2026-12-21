@@ -1,0 +1,163 @@
+# Tier 1: each plugin's deterministic flow, run with a released Toolkit CLI on the synthetic
+# fixtures in .github/tier1/, then the plugin's own script on the toolkit's output. Also runs
+# tier 0 (the contract check), which skips itself while the release publishes no
+# cli-surface.json. Both come from one entry point, .github/scripts/run-toolkit-checks, which
+# the toolkit's own deployment can call on a build before it is published.
+#
+# No LLM, and no database: nothing connects anywhere. The one secret is TOOLKIT_AUTH_TOKEN,
+# because every toolkit command (init included) refuses to run without an auth token. GitHub
+# gives no secrets to pull requests from forks, so there tier 1 is skipped with a warning. Every
+# other run passes --require-auth: a missing or expired token fails it rather than skipping.
+#
+# Runs on pull requests that touch what the flows exercise, on a daily schedule that only does
+# work when https://repo.phdata.io/toolkit-cli/latest names a release not yet checked clean, and
+# by hand for any release.
+name: Toolkit tier 1
+
+on:
+  pull_request:
+    paths:
+      - "*/skills/**"
+      - "*/scripts/**"
+      - "*/references/**"
+      - "*/templates/**"
+      - "*/config/**"
+      - "*/toolkit.json"
+      - ".github/scripts/**"
+      - ".github/tier1/**"
+      - ".github/actions/setup-toolkit/**"
+      - ".github/workflows/toolkit-tier1.yml"
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      toolkit-version:
+        description: Toolkit release to check, e.g. 0.122.1 (default latest)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-tier1-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On the schedule, the last release checked clean is remembered as an Actions cache entry
+  # named after it (no secret, no commit). A hit means there is nothing new to check.
+  resolve:
+    name: Resolve the release to check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Resolve version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.toolkit-version }}
+        run: |
+          set -euo pipefail
+          version="${REQUESTED:-$(curl -fsSL --retry 3 https://repo.phdata.io/toolkit-cli/latest | tr -d '[:space:]')}"
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::not a Toolkit CLI release version: '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Already checked clean?
+        if: github.event_name == 'schedule'
+        id: checked
+        uses: actions/cache/restore@v6
+        with:
+          path: .toolkit-tier1-checked
+          key: toolkit-tier1-checked-${{ steps.version.outputs.version }}
+          lookup-only: true
+
+      - name: Decide
+        id: decide
+        env:
+          HIT: ${{ steps.checked.outputs.cache-hit }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$HIT" = "true" ]; then
+            echo "Toolkit $VERSION already passed tier 1; nothing to do."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  checks:
+    name: Toolkit checks (tier 0 + tier 1, ${{ needs.resolve.outputs.version }})
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up the Toolkit CLI
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+        with:
+          version: ${{ needs.resolve.outputs.version }}
+
+      # `toolkit init` turns analytics on in the global config when it finds no setting; CI runs
+      # are not usage, so say no first. An existing setting is left alone.
+      - name: Turn toolkit analytics off for this runner
+        run: |
+          mkdir -p ~/.toolkit
+          [ -f ~/.toolkit/toolkit.conf ] || printf 'analytics {\n  enabled = false\n}\n' > ~/.toolkit/toolkit.conf
+
+      - name: run-toolkit-checks
+        env:
+          TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+          REQUIRE_AUTH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          status=0
+          set -- --json-report toolkit-checks.json --summary "$GITHUB_STEP_SUMMARY"
+          [ "$REQUIRE_AUTH" = true ] && set -- "$@" --require-auth
+          python3 .github/scripts/run-toolkit-checks "$TOOLKIT_HOME" "$@" || status=$?
+          [ -f toolkit-checks.json ] || exit $status
+          python3 - <<'EOF'
+          import json
+          report = json.load(open("toolkit-checks.json"))
+          for tier in ("tier0", "tier1"):
+              part = report[tier]
+              if part["status"] in ("skipped", "error"):
+                  level = "error" if part["status"] == "error" else "warning"
+                  print("::%s::%s %s: %s" % (level, tier, part["status"], part.get("note", "")))
+          for b in report["tier1"].get("breaks", []):
+              at = (b["at"] or ["?"])[0]
+              path, _, line = at.partition(":")
+              print("::error file=%s,line=%s::%s %s: %s" % (path, line or 1, b["plugin"], b["step"], b["message"]))
+          EOF
+          exit $status
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: toolkit-checks-${{ needs.resolve.outputs.version }}
+          path: toolkit-checks.json
+          if-no-files-found: ignore
+
+      # Only a clean scheduled run is remembered, so a broken release keeps failing daily until
+      # the plugins are fixed. A run that skipped tier 1 (no token) is not remembered either.
+      - name: Remember this release as checked
+        id: remember
+        if: success() && github.event_name == 'schedule'
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          python3 -c "import json,sys; sys.exit(json.load(open('toolkit-checks.json'))['tier1']['status'] != 'ok')" \
+            && echo "$VERSION" > .toolkit-tier1-checked \
+            && echo "save=true" >> "$GITHUB_OUTPUT" || echo "tier 1 did not run clean; not remembered"
+
+      - name: Save the marker
+        if: steps.remember.outputs.save == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .toolkit-tier1-checked
+          key: toolkit-tier1-checked-${{ needs.resolve.outputs.version }}

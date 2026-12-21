@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""
+run-toolkit-checks - run the marketplace's deterministic toolkit checks against one Toolkit CLI
+install: tier 0 (the plugins' recorded calls against the release's cli-surface.json) and tier 1
+(offline smoke runs of each plugin's flow on synthetic fixtures). No LLM, no network beyond
+repo.phdata.io for a cli-surface.json, no secrets other than the toolkit's own auth token.
+
+This is the stable entry point other repositories call; the toolkit's deployment clones this
+public repository and runs it against a build before publishing. Keep its arguments, exit codes
+and report shape backward compatible.
+
+Usage (Python 3.9+ standard library only; any working directory):
+
+    python3 .github/scripts/run-toolkit-checks <toolkit-dir> [--tier 0|1|all]
+        [--plugin NAME]... [--json-report FILE] [--summary FILE] [--work-dir DIR]
+        [--require-auth]
+
+<toolkit-dir> is an unpacked distribution: the directory holding bin/toolkit (bin/toolkit.bat on
+Windows). Tier 0 uses <toolkit-dir>/cli-surface.json when the build carries one, else the
+surface published for its version; a release with none (HTTP 404), or a dev build with no
+version number, skips tier 0 with a note. Tier 1 needs a toolkit auth token: TOOLKIT_AUTH_TOKEN,
+or authToken in the global toolkit.conf. Without one tier 1 is skipped with a note, or fails
+with --require-auth.
+
+--summary appends a Markdown summary (pass $GITHUB_STEP_SUMMARY in a workflow). --json-report
+writes reportVersion 1: {reportVersion, ok, toolkit{dir, version}, tier0{status, note,
+report}, tier1{status, note, flows[], breaks[], skipped[]}}. A tier 1 break is {tier, plugin,
+kind (toolkit-failed|script-failed|output-mismatch|stale-flow), step, message, at[], output}.
+
+Exit codes: 0 no breaks (skipped parts allowed), 1 at least one break, 2 usage error, no
+toolkit in <toolkit-dir>, tier 0 could not run for a reason other than a missing surface, or
+--require-auth and no auth token.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import toolkit_smoke  # noqa: E402
+
+
+def find_toolkit(directory):
+    names = ["toolkit.bat", "toolkit"] if os.name == "nt" else ["toolkit"]
+    for name in names:
+        for candidate in (directory / "bin" / name, directory / name):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def toolkit_version(toolkit):
+    try:
+        done = subprocess.run([str(toolkit), "--version"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    text = done.stdout.decode("utf-8", "replace")
+    found = re.search(r"^\s*(\d+\.\d+\.\d+)\s*$", text, re.M)
+    if found:
+        return found.group(1), text
+    # A dev build prints a short git hash.
+    found = re.search(r"^\s*([0-9a-f]{7,40})\s*$", text, re.M)
+    return (found.group(1) if found else None), text
+
+
+def tier0(directory, version, plugins):
+    surface = directory / "cli-surface.json"
+    if surface.is_file():
+        spec = str(surface)
+    elif version and re.match(r"^\d+\.\d+\.\d+$", version):
+        spec = version
+    else:
+        return {"status": "skipped", "note": "no cli-surface.json in %s and no release version "
+                "to download one for" % directory}
+    with tempfile.TemporaryDirectory() as tmp:
+        report_path = Path(tmp) / "tier0.json"
+        argv = [sys.executable, str(HERE / "check_toolkit_contract.py"), "--surface", spec,
+                "--root", str(HERE.parents[1]), "--json-report", str(report_path)]
+        for plugin in plugins or []:
+            argv += ["--plugin", plugin]
+        done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output = done.stdout.decode("utf-8", "replace")
+        sys.stdout.write(output)
+        report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else None
+    if done.returncode == 3:
+        return {"status": "skipped", "note": "toolkit %s publishes no cli-surface.json" % version}
+    status = {0: "ok", 1: "breaks"}.get(done.returncode, "error")
+    lines = output.strip().splitlines()
+    note = lines[-1] if status == "error" and lines else ""
+    return {"status": status, "note": note, "report": report}
+
+
+def print_breaks(result):
+    t0 = (result["tier0"].get("report") or {}).get("breaks") or []
+    for b in t0:
+        print("BREAK tier0 %s: %s (%s)" % (b.get("plugin"), b.get("message"), ", ".join(b.get("at") or [])))
+    for b in result["tier1"].get("breaks", []):
+        print("BREAK tier1 %s [%s] %s: %s (%s)" % (b["plugin"], b["kind"], b["step"], b["message"],
+                                                    ", ".join(b["at"])))
+        if b.get("output"):
+            print("    " + b["output"].replace("\n", "\n    "))
+
+
+def summary_markdown(result):
+    lines = ["## Toolkit checks: %s (toolkit %s)" % ("passed" if result["ok"] else "BREAKS FOUND",
+                                                   result["toolkit"]["version"] or "unknown")]
+    for tier in ("tier0", "tier1"):
+        part = result[tier]
+        lines.append("- **%s**: %s%s" % (tier, part["status"], " - " + part["note"] if part.get("note") else ""))
+    for flow in result["tier1"].get("flows", []):
+        lines.append("  - %s %s (%d steps, %ss)" % ("ok" if flow["ok"] else "**BREAK**", flow["plugin"],
+                                                   flow["steps"], flow["seconds"]))
+    for skip in result["tier1"].get("skipped", []):
+        lines.append("  - skipped %s: %s" % (skip["plugin"], skip["reason"]))
+    breaks = (result["tier0"].get("report") or {}).get("breaks") or []
+    breaks = [dict(b, tier=0, step=b.get("command", "")) for b in breaks] + result["tier1"].get("breaks", [])
+    if breaks:
+        lines += ["", "| tier | plugin | step | finding | at |", "|---|---|---|---|---|"]
+        for b in breaks:
+            lines.append("| %s | %s | %s | %s | %s |" % (b["tier"], b["plugin"], b.get("step", ""),
+                                                        b["message"].replace("|", "\\|"),
+                                                        "<br>".join(b.get("at") or [])))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="run-toolkit-checks", description=__doc__.split("\n\n")[1])
+    p.add_argument("toolkit_dir")
+    p.add_argument("--tier", choices=["0", "1", "all"], default="all")
+    p.add_argument("--plugin", action="append", help="check only this plugin (repeatable)")
+    p.add_argument("--json-report", metavar="FILE")
+    p.add_argument("--summary", metavar="FILE", help="append a Markdown summary to FILE")
+    p.add_argument("--work-dir", metavar="DIR", help="keep tier 1 projects here (default: temporary)")
+    p.add_argument("--require-auth", action="store_true",
+                   help="fail, rather than skip tier 1, when the toolkit has no auth token")
+    args = p.parse_args(argv)
+
+    directory = Path(args.toolkit_dir).resolve()
+    toolkit = find_toolkit(directory)
+    if not toolkit:
+        sys.stderr.write("run-toolkit-checks: no bin/toolkit in %s\n" % directory)
+        return 2
+    version, raw = toolkit_version(toolkit)
+    print("toolkit %s at %s" % (version or "(unrecognized: %s)" % raw.strip()[:80], toolkit))
+    result = {"reportVersion": 1, "toolkit": {"dir": str(directory), "version": version},
+              "tier0": {"status": "not-run"}, "tier1": {"status": "not-run"}}
+
+    if args.tier in ("0", "all"):
+        result["tier0"] = tier0(directory, version, args.plugin)
+    if args.tier in ("1", "all"):
+        with tempfile.TemporaryDirectory(prefix="toolkit-tier1-") as tmp:
+            work = Path(args.work_dir).resolve() if args.work_dir else Path(tmp)
+            report = toolkit_smoke.Runner(toolkit, work, args.plugin).run_all()
+        ran = report["flows"]
+        no_auth = not ran and any("auth token" in s["reason"] for s in report["skipped"])
+        status = "breaks" if report["breaks"] else "ok" if ran else "skipped"
+        note = report["skipped"][0]["reason"] if no_auth else ""
+        if no_auth and args.require_auth:
+            status = "error"
+        result["tier1"] = dict(report, status=status, note=note)
+
+    failed = {result["tier0"]["status"], result["tier1"]["status"]}
+    result["ok"] = not failed & {"breaks", "error"}
+    print_breaks(result)
+    for tier in ("tier0", "tier1"):
+        part = result[tier]
+        print("%s: %s%s" % (tier, part["status"], " - " + part["note"] if part.get("note") else ""))
+    if args.json_report:
+        Path(args.json_report).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as f:
+            f.write(summary_markdown(result))
+    if "error" in failed:
+        return 2
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
