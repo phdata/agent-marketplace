@@ -8,6 +8,7 @@ and the path guard. Standard library only:
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -157,12 +158,24 @@ class Guard(unittest.TestCase):
         self.assertIn("toolkit-core", tf.plugin_dirs())
 
 
+def _remove_tree(path):
+    """shutil.rmtree that also removes read-only files: git writes its objects read-only, and
+    on Windows rmtree cannot delete those."""
+    def retry(func, target, _exc):
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
+
+
 class GuardRepo(unittest.TestCase):
     """changed_paths, ranges and the hook on a scratch git repository."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, str(self.root))
+        self.addCleanup(_remove_tree, str(self.root))
         (self.root / ".claude-plugin").mkdir()
         (self.root / ".claude-plugin" / "marketplace.json").write_text(
             json.dumps({"plugins": [{"name": "p", "source": "./p"}]}), encoding="utf-8")
