@@ -1,0 +1,201 @@
+# Tier 2: plugin eval cases tagged `tier2`, in which an agent (claude plugin eval) uses the plugin
+# with a released Toolkit CLI on the synthetic tier 1 fixtures. Graders check the files the run
+# leaves behind. Entry point: .github/scripts/run-tier2-evals.
+#
+# Runs weekly, after every new-release tier 1 run (the toolkit's release job dispatches tier 1
+# with new-release=true; this follows it), and by hand for any release. Not on pull requests: it
+# costs model money per case.
+#
+# Each run's per-case results are kept as an Actions cache entry (toolkit-tier2-history-*), so
+# the next release is compared with the last one. A case that passed on the previous release and
+# fails on this one fails the job, which starts the fix loop (.github/workflows/toolkit-fix.yml).
+# A case that never passed is reported but does not fail the job.
+#
+# Secrets: TOOLKIT_AUTH_TOKEN (as tier 1) and TOOLKIT_TIER2_ANTHROPIC_API_KEY. Without either,
+# the job skips with a notice. The toolkit token is written to the runner's ~/.toolkit/toolkit.conf,
+# and each case's scaffold copies it into the run's workspace (the eval withholds secret-looking
+# environment variables from the agent), so the agent under test can read it: only this repo's
+# plugins run here, and no trace or workspace is uploaded, only the results JSON.
+name: Toolkit tier 2
+run-name: Toolkit tier 2${{ (inputs.new-release || github.event_name == 'workflow_run') && ' (new release)' || '' }}
+
+on:
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_run:
+    workflows: ["Toolkit tier 1"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      toolkit-version:
+        description: Toolkit release to check, e.g. 0.122.1 (default latest)
+        required: false
+      new-release:
+        description: Treat as a new release, so a regression starts the fix loop.
+        type: boolean
+        default: false
+      case:
+        description: Only cases matching this glob (default all tier2 cases)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-tier2
+  cancel-in-progress: false
+
+env:
+  # Pinned, so a model rollout is not mistaken for a toolkit regression. Change deliberately.
+  TIER2_MODEL: claude-sonnet-5-6
+  TIER2_MAX_COST_USD: "10"
+  CLAUDE_CODE_VERSION: "2.1.332"
+
+jobs:
+  resolve:
+    name: Resolve the release to check
+    # After tier 1 only when tier 1 checked a new release on the default branch.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       github.event.workflow_run.event == 'workflow_dispatch' &&
+       contains(github.event.workflow_run.display_title, '(new release '))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      run: ${{ steps.secrets.outputs.run }}
+    steps:
+      - name: Secrets present?
+        id: secrets
+        env:
+          HAS_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY != '' }}
+          HAS_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::notice::Tier 2 skipped: the TOOLKIT_TIER2_ANTHROPIC_API_KEY secret is not set."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_TOKEN" != true ]; then
+            echo "::notice::Tier 2 skipped: the TOOLKIT_AUTH_TOKEN secret is not set."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # After tier 1, its report artifact (toolkit-checks-<version>) names the release.
+      - name: Resolve version
+        id: version
+        if: steps.secrets.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.toolkit-version }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          version="$REQUESTED"
+          if [ -z "$version" ] && [ -n "$RUN_ID" ]; then
+            version=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+              --jq '.artifacts[].name | select(startswith("toolkit-checks-")) | ltrimstr("toolkit-checks-")' | head -1)
+          fi
+          [ -n "$version" ] || version=$(curl -fsSL --retry 3 https://repo.phdata.io/toolkit-cli/latest | tr -d '[:space:]')
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::not a Toolkit CLI release version: '$version'"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  evals:
+    name: Tier 2 evals (${{ needs.resolve.outputs.version }})
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up the Toolkit CLI
+        id: toolkit
+        uses: ./.github/actions/setup-toolkit
+        with:
+          version: ${{ needs.resolve.outputs.version }}
+
+      # The eval runs every Bash command in Claude Code's OS sandbox: bubblewrap and socat on
+      # Linux. Ubuntu 24.04 blocks the unprivileged user namespaces bubblewrap needs by default.
+      - name: Install Claude Code and its sandbox
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude --version
+
+      # The scaffolds copy the authToken line from here into each run's project toolkit.conf.
+      - name: Toolkit token and settings for this runner
+        env:
+          TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
+        run: |
+          mkdir -p ~/.toolkit
+          printf 'analytics {\n  enabled = false\n}\nauthToken = "%s"\n' "$TOOLKIT_AUTH_TOKEN" > ~/.toolkit/toolkit.conf
+
+      - name: Restore the results of earlier runs
+        uses: actions/cache/restore@v6
+        with:
+          path: .tier2-history.json
+          key: toolkit-tier2-history-${{ github.run_id }}
+          restore-keys: toolkit-tier2-history-
+
+      - name: run-tier2-evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+          CASE: ${{ inputs.case }}
+        run: |
+          set -- --model "$TIER2_MODEL" --max-cost-usd "$TIER2_MAX_COST_USD" \
+            --history .tier2-history.json --history-out .tier2-history-new.json \
+            --json-report tier2-report.json --summary "$GITHUB_STEP_SUMMARY"
+          [ -n "$CASE" ] && set -- "$@" --case "$CASE"
+          status=0
+          python3 .github/scripts/run-tier2-evals "$TOOLKIT_HOME" "$@" || status=$?
+          [ -f tier2-report.json ] || exit $status
+          python3 - <<'EOF'
+          import json
+          t2 = json.load(open("tier2-report.json"))["tier2"]
+          if t2["status"] in ("skipped", "error"):
+              print("::%s::tier 2 %s: %s" % ("error" if t2["status"] == "error" else "warning", t2["status"], t2["note"]))
+          for c in t2["cases"]:
+              if not c["passed"]:
+                  path, _, line = c["at"][0].partition(":")
+                  print("::warning file=%s,line=%s::%s %s scored %s (%s)" % (path, line, c["plugin"], c["case"],
+                        c["score"], ", ".join(c["failedGraders"] + c["errors"])))
+          for r in t2["regressions"]:
+              path, _, line = r["at"][0].partition(":")
+              print("::error file=%s,line=%s::%s" % (path, line, r["message"]))
+          EOF
+          exit $status
+
+      # The results JSON only: case scores and grader names. Never traces or workspaces, which
+      # can hold the toolkit token.
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: toolkit-tier2-${{ needs.resolve.outputs.version }}
+          path: tier2-report.json
+          if-no-files-found: ignore
+
+      # Only runs on the default branch record results, and only complete ones (the script
+      # writes no history after a partial run). A one-case manual run records that case only.
+      - name: Keep the results for the next release
+        id: keep
+        if: always() && github.ref_name == github.event.repository.default_branch && hashFiles('.tier2-history-new.json') != ''
+        run: mv .tier2-history-new.json .tier2-history.json
+
+      - name: Save the results
+        if: always() && steps.keep.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: .tier2-history.json
+          key: toolkit-tier2-history-${{ github.run_id }}

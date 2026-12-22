@@ -182,9 +182,54 @@ compares that range with `toolkit --version` and, on an older release, tells you
   CLI: `python3 .github/scripts/check_toolkit_contract.py --surface <version|latest|file>`. To
   run the flows: `python3 .github/scripts/run-toolkit-checks <toolkit-dir>`, signed in with
   `toolkit auth` or with `TOOLKIT_AUTH_TOKEN` set.
+- **Tier 2: agent scenarios.**
+  [`.github/workflows/toolkit-tier2.yml`](.github/workflows/toolkit-tier2.yml) runs the plugins'
+  eval cases tagged `tier2` with `claude plugin eval`: an agent uses the plugin, with a released
+  Toolkit CLI on `PATH`, on a tier 1 fixture, and graders check the files the run leaves behind.
+  It runs weekly, after each new-release tier 1 run, and by hand with a version (and optionally a
+  case glob). It never runs on pull requests, because every case costs model money: the job
+  pins `--model` and caps a run with `--max-cost-usd`. Each run's per-case results are kept
+  (an Actions cache entry), so a case that passed on the previous release and fails on the new
+  one fails the job and starts the fix loop. A case that has never passed is only a warning.
+  Without the `TOOLKIT_TIER2_ANTHROPIC_API_KEY` or `TOOLKIT_AUTH_TOKEN` secret the job skips
+  with a notice. Cases exist in toolkit-datagen (validate, then generate an example spec to CSV)
+  and snowflake-iceberg-design (profile, `ds codegen` facts and sizing on the SQLite fixture).
+
+  To add a tier 2 case to a plugin's eval suite:
+  - Write `<plugin>/evals/<case>/case.yaml` (`schema_version: "1.1"`) with `tags: [tier2]`,
+    `plugins: [../.., ../../../toolkit-core]` (the plugin and the dependency it declares; the
+    eval loads only the plugins listed) and `context.scaffold_script: scaffold.sh`. Give it
+    `runs: 1` and enough `max_turns` and `timeout_seconds` for the whole flow.
+  - The scaffold sources [`.github/tier2/scaffold-lib.sh`](.github/tier2/scaffold-lib.sh), calls
+    `tier2_project <ds> <url>` to write the project's `toolkit.conf`, and copies or builds its
+    inputs from `.github/tier1/` (`$TIER2_FIXTURES`) or the plugin's own examples. Reuse tier 1
+    fixtures; don't copy them.
+  - Write the prompt the way a user would ask, saying what they have already agreed to and that
+    the agent should not stop to ask, so the run reaches the files.
+  - Grade with `file_exists` (it sees only files the run created, never the scaffold's) and
+    `regex` on a file's contents (`target: {source: file, path: ...}`) or on the `trace`. Avoid
+    `llm` graders here: tier 2 should only fail when the toolkit or the plugin changed. Pin
+    anything random (`--seed`) and match only values the fixture fixes.
+  - Run it on a release before opening the PR, signed in to Claude Code and with a saved
+    toolkit token (`toolkit auth --set`):
+    `python3 .github/scripts/run-tier2-evals <toolkit-dir> --plugin <plugin> --case <case> --model <model> --max-cost-usd 2`.
+    Each of the two existing cases costs about $0.30 with Sonnet.
+
+  How a case reaches the toolkit, and the catch: the eval runs every Bash command in an OS
+  sandbox that withholds secret-looking environment variables (even `EVAL_*` ones) and the
+  operator's home, so `TOOLKIT_AUTH_TOKEN` and `~/.toolkit` never reach the agent. The scaffold
+  runs outside the sandbox, so `tier2_project` copies the `authToken` line from the operator's
+  `~/.toolkit/toolkit.conf` into the run's project `toolkit.conf`. The agent under test can
+  therefore read the token, so tier 2 runs only this repository's plugins, and the workflow
+  uploads the results JSON only, never traces or workspaces. The sandbox can read a directory
+  that is on `PATH`, so `run-tier2-evals` puts the release directory and its `bin/` there (the
+  launcher loads the jars in `lib/`). A plain run of a suite also picks up its tier 2 cases,
+  which score 0 without `--scaffold`, `--allow-tools Bash` and a toolkit; to leave them out,
+  select the routing cases by their tags with `--tag`.
 - **Fix PRs for toolkit breaks.**
   [`.github/workflows/toolkit-fix.yml`](.github/workflows/toolkit-fix.yml) runs when tier 1
-  fails on `main` for a new release, or by hand with a version. That tier 1 run is either the
+  fails on `main` for a new release, when tier 2 finds a case that passed on the previous
+  release and fails on the new one, or by hand with a version. That tier 1 run is either the
   one the toolkit's release job dispatches or the daily scheduled one. The fix loop never runs
   for a pull request's tier 1, nor for a tier 1 run dispatched by hand. The toolkit is the source of truth, so every fix lands
   here. The workflow reruns tiers 0 and 1 on that release and gives each break a
@@ -211,6 +256,10 @@ compares that range with `toolkit --version` and, on an older release, tells you
   **draft** PR with the fingerprint in its body. It marks the PR ready only when all of that
   passed. Nothing merges automatically.
 
+  A tier 2 finding is taken from the tier 2 run's report rather than rerun. Its fingerprint uses
+  the case name, the agent gets the whole case file, and the verify job reruns that case on the
+  patched plugin (with the tier 2 model) as well as the plugin's tiers 0 and 1.
+
   The rules live in
   [`.github/scripts/toolkit_fix.py`](.github/scripts/toolkit_fix.py), with tests in
   `.github/tests/test_toolkit_fix.py`. Settings:
@@ -219,6 +268,7 @@ compares that range with `toolkit --version` and, on an older release, tells you
   |---|---|---|
   | `ANTHROPIC_API_KEY` | secret | The agent. To use Bedrock instead, see the comment in the workflow. |
   | `TOOLKIT_AUTH_TOKEN` | secret | Already used by tier 1. Never given to the agent's job. |
+  | `TOOLKIT_TIER2_ANTHROPIC_API_KEY` | secret | Tier 2 eval runs, and verifying a tier 2 fix. |
   | `TOOLKIT_BUG_SLACK_WEBHOOK` | secret | Suspected toolkit bugs. If it is unset, the run only warns. |
   | `TOOLKIT_FIX_APP_ID` | variable | A GitHub App that opens fix PRs, so `pr-checks.yml` runs on them. |
   | `TOOLKIT_FIX_APP_PRIVATE_KEY` | secret | The private key of that GitHub App. |

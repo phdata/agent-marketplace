@@ -7,3 +7,6 @@ __pycache__/
 
 # The fix loop's agent input, written into the checkout during a run
 .toolkit-fix/
+
+# Tier 2 eval runs (run-tier2-evals --work-dir default)
+.tier2-work/

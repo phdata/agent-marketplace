@@ -1,0 +1,44 @@
+# Tier 2: the agent runs a released Toolkit CLI (see "Toolkit checks" in the repo README).
+# Needs --scaffold, --allow-tools Bash and a toolkit on PATH, so run it with
+# .github/scripts/run-tier2-evals, which selects cases by the tier2 tag.
+schema_version: "1.1"
+name: tier2-csv-from-existing-spec
+description: Validate a spec the user already has, then generate it to CSV with a seed.
+tags: [tier2]
+plugins: [../.., ../../../toolkit-core]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Bash]
+  prompt: |
+    This folder is a phData Toolkit project. I already have a datagen spec at
+    datagen/orders-spec.yaml (customers, their orders, and order lines). Check it is valid,
+    then generate the data as CSV files into datagen/orders-out using seed 42. Don't change
+    the spec, and don't ask me anything first: just do it and tell me the row counts.
+runs: 1
+graders:
+  # Validate, then generate: in one Bash call (`validate && file`) or two.
+  - name: validated-first
+    type: regex
+    target: trace
+    pattern: 'toolkit datagen validate [^"]*orders-spec\.yaml[\s\S]*toolkit datagen file [^"]*orders-spec\.yaml'
+  - name: customer-csv
+    type: file_exists
+    path: datagen/orders-out/SANDBOX.DEMO.CUSTOMER-0.csv
+  - name: order-line-csv
+    type: file_exists
+    path: datagen/orders-out/SANDBOX.DEMO.ORDER_LINE-0.csv
+  - name: customer-header
+    type: regex
+    target: {source: file, path: datagen/orders-out/SANDBOX.DEMO.CUSTOMER-0.csv}
+    pattern: '^CUSTOMER_ID,FULL_NAME,CITY,STATE$'
+    flags: m
+  # The spec's root table has rows: 200; children are per parent, so only this count is fixed.
+  - name: customer-rows
+    type: regex
+    target: {source: file, path: datagen/orders-out/SANDBOX.DEMO.CUSTOMER-0.csv}
+    pattern: '^"'
+    flags: m
+    match: "count:200"

@@ -1,4 +1,5 @@
-# The fix-PR loop: when tiers 0/1 break on a new toolkit release, an agent proposes a plugin
+# The fix-PR loop: when tiers 0/1 break on a new toolkit release, or a tier 2 eval case that
+# passed on the previous release fails on it, an agent proposes a plugin
 # change and this workflow opens it as a draft PR for a person to review. Nothing merges
 # automatically. Every rule that decides whether a change may become a PR is enforced by
 # .github/scripts/toolkit_fix.py in a job of its own, not by the prompt.
@@ -33,7 +34,7 @@ name: Toolkit fix PRs
 
 on:
   workflow_run:
-    workflows: ["Toolkit tier 1"]
+    workflows: ["Toolkit tier 1", "Toolkit tier 2"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -52,16 +53,18 @@ env:
 jobs:
   findings:
     name: Findings on the release
-    # Only a failed tier 1 run on main that checked a new release: the daily schedule, or the
-    # dispatch from the toolkit's release job (its run name says "new release"). Never a PR's
-    # run, nor a hand-dispatched check of an arbitrary version.
+    # Only a failed tier 1 or tier 2 run on main that checked a new release: the schedule, the
+    # dispatch from the toolkit's release job, or tier 2 following that tier 1 run (their run
+    # names say "new release"). Never a PR's run, nor a hand-dispatched check of an arbitrary
+    # version. A tier 2 run fails only on a regression (see toolkit-tier2.yml).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'failure' &&
        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
        (github.event.workflow_run.event == 'schedule' ||
-        (github.event.workflow_run.event == 'workflow_dispatch' &&
-         contains(github.event.workflow_run.display_title, '(new release '))))
+        ((github.event.workflow_run.event == 'workflow_dispatch' ||
+          github.event.workflow_run.event == 'workflow_run') &&
+         contains(github.event.workflow_run.display_title, '(new release'))))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -79,7 +82,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # The scheduled run named its release in its report artifact, toolkit-checks-<version>.
+      # The upstream run named its release in its report artifact, toolkit-checks-<version>
+      # (tier 1) or toolkit-tier2-<version> (tier 2).
       - name: Resolve version
         id: version
         env:
@@ -91,7 +95,7 @@ jobs:
           version="$REQUESTED"
           if [ -z "$version" ]; then
             version=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
-              --jq '.artifacts[].name | select(startswith("toolkit-checks-")) | ltrimstr("toolkit-checks-")' | head -1)
+              --jq '.artifacts[].name | select(startswith("toolkit-checks-") or startswith("toolkit-tier2-")) | ltrimstr("toolkit-checks-") | ltrimstr("toolkit-tier2-")' | head -1)
           fi
           printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
             || { echo "::error::no toolkit release version: '$version'"; exit 1; }
@@ -108,6 +112,17 @@ jobs:
           mkdir -p ~/.toolkit
           [ -f ~/.toolkit/toolkit.conf ] || printf 'analytics {\n  enabled = false\n}\n' > ~/.toolkit/toolkit.conf
 
+      # Tier 2 regressions come from the upstream run's report: rerunning costs model money and
+      # an agent run is not deterministic. The verify job reruns the case on the patched plugin.
+      - name: Tier 2 report of the upstream run
+        if: github.event.workflow_run.name == 'Toolkit tier 2'
+        uses: actions/download-artifact@v5
+        with:
+          name: toolkit-tier2-${{ steps.version.outputs.version }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: tier2
+
       # Rerun rather than trust the upstream artifact: the break must reproduce here.
       - name: run-toolkit-checks
         env:
@@ -118,7 +133,8 @@ jobs:
           python3 .github/scripts/run-toolkit-checks "$TOOLKIT_HOME" --require-auth \
             --json-report toolkit-checks.json --summary "$GITHUB_STEP_SUMMARY" || status=$?
           [ "$status" -le 1 ] || exit "$status"
-          python3 .github/scripts/toolkit_fix.py findings toolkit-checks.json --out findings.json
+          python3 .github/scripts/toolkit_fix.py findings toolkit-checks.json --tier2-report tier2/tier2-report.json \
+            --out findings.json
 
       - name: Plan each finding
         id: plan
@@ -387,6 +403,44 @@ jobs:
           python3 .github/scripts/run-toolkit-checks "$TOOLKIT_HOME" --plugin "$PLUGIN" --require-auth \
             --summary "$GITHUB_STEP_SUMMARY"
 
+      # A tier 2 finding: rerun its eval case on the patched plugin, same release and model.
+      - uses: actions/download-artifact@v5
+        if: steps.apply.outputs.applied == 'true'
+        with:
+          name: toolkit-fix-findings
+          path: ${{ runner.temp }}/findings
+      - name: Tier 2 case to rerun?
+        id: t2case
+        if: steps.apply.outputs.applied == 'true'
+        env:
+          FP: ${{ matrix.item.fingerprint }}
+        run: |
+          python3 -c "import json,sys; f=[x for x in json.load(open(sys.argv[1]))['findings'] if x['fingerprint']==sys.argv[2]][0]; print('case=' + (f['key'] if f['tier'] == 2 else ''))" \
+            "$RUNNER_TEMP/findings/findings.json" "$FP" >> "$GITHUB_OUTPUT"
+      - name: Install Claude Code and its sandbox
+        if: steps.t2case.outputs.case != ''
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          npm install -g "@anthropic-ai/claude-code@$(sed -n 's/^  CLAUDE_CODE_VERSION: "\(.*\)"/\1/p' .github/workflows/toolkit-tier2.yml)"
+      - name: The regressed tier 2 case, patched
+        id: tier2
+        if: steps.t2case.outputs.case != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY }}
+          TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
+          TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
+          PLUGIN: ${{ matrix.item.plugin }}
+          CASE: ${{ steps.t2case.outputs.case }}
+        run: |
+          set -euo pipefail
+          printf 'analytics {\n  enabled = false\n}\nauthToken = "%s"\n' "$TOOLKIT_AUTH_TOKEN" > ~/.toolkit/toolkit.conf
+          model=$(sed -n 's/^  TIER2_MODEL: //p' .github/workflows/toolkit-tier2.yml)
+          python3 .github/scripts/run-tier2-evals "$TOOLKIT_HOME" --plugin "$PLUGIN" --case "$CASE" \
+            --model "$model" --max-cost-usd 3 --json-report tier2-verify.json --summary "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json,sys; sys.exit(not all(c['passed'] for c in json.load(open('tier2-verify.json'))['tier2']['cases']))"
+
       # The plugin tests run the agent's code, so they get no token.
       - name: Plugin tests and marketplace checks
         id: tests
@@ -404,11 +458,12 @@ jobs:
         if: always() && steps.apply.outputs.applied == 'true'
         env:
           TIERS: ${{ steps.tiers.outcome }}
+          TIER2: ${{ steps.tier2.outcome }}
           TESTS: ${{ steps.tests.outcome }}
           FP: ${{ matrix.item.fingerprint }}
         run: |
           mkdir -p result
-          if [ "$TIERS" = success ] && [ "$TESTS" = success ]; then ok=true; else ok=false; fi
+          if [ "$TIERS" = success ] && [ "$TESTS" = success ] && [ "$TIER2" != failure ]; then ok=true; else ok=false; fi
           printf '{"ok": %s, "tiers": "%s", "tests": "%s"}\n' "$ok" "$TIERS" "$TESTS" > result/verify.json
           cat result/verify.json
       - uses: actions/upload-artifact@v5

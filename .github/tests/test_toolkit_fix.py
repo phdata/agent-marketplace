@@ -72,6 +72,28 @@ class Fingerprints(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TOOLKIT_AUTH_TOKEN": "sekrit-token-123"}):
             self.assertEqual(toolkit_smoke.tail("a\nkey=sekrit-token-123"), "a\nkey=***")
 
+    def test_tier2_regressions_are_findings(self):
+        tier2 = {"tier2": {"status": "regressed", "cases": [], "regressions": [
+            {"plugin": "toolkit-datagen", "case": "tier2-csv-from-existing-spec",
+             "kind": "case-regressed", "previousVersion": "0.122.1", "score": 0.6,
+             "at": ["toolkit-datagen/evals/tier2-csv-from-existing-spec/case.yaml:1"],
+             "message": "tier 2 case passed on 0.122.1 and fails on 0.123.0 (customer-rows)"}]}}
+        found = tf.findings_from_report(dict(REPORT, **tier2))
+        t2 = [f for f in found if f["tier"] == 2]
+        self.assertEqual(len(t2), 1)
+        self.assertEqual((t2[0]["plugin"], t2[0]["key"], t2[0]["kind"]),
+                         ("toolkit-datagen", "tier2-csv-from-existing-spec", "case-regressed"))
+        self.assertEqual(t2[0]["toolkitVersion"], "0.123.0")
+        self.assertEqual(tf.help_words(t2[0]), [])  # a case name is not a toolkit command
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "t1.json").write_text(json.dumps(REPORT))
+            (Path(d) / "t2.json").write_text(json.dumps(tier2))
+            with mock.patch("sys.stdout"):
+                tf.main(["findings", str(Path(d) / "t1.json"), "--tier2-report", str(Path(d) / "t2.json"),
+                         "--out", str(Path(d) / "f.json")])
+            tiers = [f["tier"] for f in json.loads((Path(d) / "f.json").read_text())["findings"]]
+        self.assertEqual(sorted(tiers), [0, 1, 2])
+
     def test_help_words(self):
         self.assertEqual(tf.help_words({"key": "ds lineage --offline"}), ["ds", "lineage"])
         self.assertEqual(tf.help_words({"key": "toolkit init"}), ["init"])
