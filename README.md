@@ -145,9 +145,9 @@ compares that range with `toolkit --version` and, on an older release, tells you
     it have none. Until a release in range carries the file, the job is off on pull requests:
     set the repository variable `TOOLKIT_CONTRACT_CHECK` to `true` to turn it on. A manual
     run of the workflow always includes it.
-  - Each `<plugin>/tests/` directory, and `.github/tests/` for the CI scripts, run as a
-    standard-library `unittest` suite on Linux and Windows, under Python 3.9 and the current
-    Python.
+  - Each `<plugin>/tests/` directory runs as a standard-library `unittest` suite on Linux and
+    Windows, under Python 3.9 and the current Python. `.github/tests/`, for the CI scripts,
+    runs the same way on Linux only, where those scripts run.
 
 - [`.github/workflows/toolkit-tier1.yml`](.github/workflows/toolkit-tier1.yml) runs the tier 1
   smoke runs: each plugin's deterministic flow, run with a released Toolkit CLI on the synthetic
@@ -191,7 +191,7 @@ compares that range with `toolkit --version` and, on an older release, tells you
   pins `--model` and caps a run with `--max-cost-usd`. Each run's per-case results are kept
   (an Actions cache entry), so a case that passed on the previous release and fails on the new
   one fails the job and starts the fix loop. A case that has never passed is only a warning.
-  Without the `TOOLKIT_TIER2_ANTHROPIC_API_KEY` or `TOOLKIT_AUTH_TOKEN` secret the job skips
+  Without the `ANTHROPIC_API_KEY` or `TOOLKIT_AUTH_TOKEN` secret the job skips
   with a notice. Cases exist in toolkit-datagen (validate, then generate an example spec to CSV)
   and snowflake-iceberg-design (profile, `ds codegen` facts and sizing on the SQLite fixture).
 
@@ -266,9 +266,8 @@ compares that range with `toolkit --version` and, on an older release, tells you
 
   | Name | Kind | What for |
   |---|---|---|
-  | `ANTHROPIC_API_KEY` | secret | The agent. To use Bedrock instead, see the comment in the workflow. |
+  | `ANTHROPIC_API_KEY` | secret | The agent, tier 2 eval runs, and verifying a tier 2 fix. To use Bedrock for the agent instead, see the comment in the workflow. |
   | `TOOLKIT_AUTH_TOKEN` | secret | Already used by tier 1. Never given to the agent's job. |
-  | `TOOLKIT_TIER2_ANTHROPIC_API_KEY` | secret | Tier 2 eval runs, and verifying a tier 2 fix. |
   | `TOOLKIT_BUG_SLACK_WEBHOOK` | secret | Suspected toolkit bugs. If it is unset, the run only warns. |
   | `TOOLKIT_FIX_APP_ID` | variable | A GitHub App that opens fix PRs, so `pr-checks.yml` runs on them. |
   | `TOOLKIT_FIX_APP_PRIVATE_KEY` | secret | The private key of that GitHub App. |

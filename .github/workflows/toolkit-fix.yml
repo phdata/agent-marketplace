@@ -428,7 +428,7 @@ jobs:
         id: tier2
         if: steps.t2case.outputs.case != ''
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TOOLKIT_AUTH_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN }}
           TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
           PLUGIN: ${{ matrix.item.plugin }}

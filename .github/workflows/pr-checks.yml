@@ -146,13 +146,16 @@ jobs:
           python-version: ${{ matrix.python }}
 
       # Every <plugin>/tests directory is a standard-library unittest suite, and so is
-      # .github/tests (the CI scripts' own tests, kept out of any plugin users install).
+      # .github/tests (the CI scripts' own tests, kept out of any plugin users install). Those
+      # scripts only run on Ubuntu runners, so their tests do too.
       - name: Run each plugin's tests
         shell: bash
         run: |
           found=0
           status=0
-          for tests in */tests .github/tests; do
+          suites=(*/tests)
+          [ "$RUNNER_OS" = Linux ] && suites+=(.github/tests)
+          for tests in "${suites[@]}"; do
             [ -d "$tests" ] || continue
             found=1
             echo "::group::$tests"

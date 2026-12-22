@@ -11,7 +11,7 @@
 # fails on this one fails the job, which starts the fix loop (.github/workflows/toolkit-fix.yml).
 # A case that never passed is reported but does not fail the job.
 #
-# Secrets: TOOLKIT_AUTH_TOKEN (as tier 1) and TOOLKIT_TIER2_ANTHROPIC_API_KEY. Without either,
+# Secrets: TOOLKIT_AUTH_TOKEN (as tier 1) and ANTHROPIC_API_KEY (as the fix loop). Without either,
 # the job skips with a notice. The toolkit token is written to the runner's ~/.toolkit/toolkit.conf,
 # and each case's scaffold copies it into the run's workspace (the eval withholds secret-looking
 # environment variables from the agent), so the agent under test can read it: only this repo's
@@ -71,11 +71,11 @@ jobs:
       - name: Secrets present?
         id: secrets
         env:
-          HAS_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY != '' }}
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
           HAS_TOKEN: ${{ secrets.TOOLKIT_AUTH_TOKEN != '' }}
         run: |
           if [ "$HAS_KEY" != true ]; then
-            echo "::notice::Tier 2 skipped: the TOOLKIT_TIER2_ANTHROPIC_API_KEY secret is not set."
+            echo "::notice::Tier 2 skipped: the ANTHROPIC_API_KEY secret is not set."
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ "$HAS_TOKEN" != true ]; then
             echo "::notice::Tier 2 skipped: the TOOLKIT_AUTH_TOKEN secret is not set."
@@ -149,7 +149,7 @@ jobs:
 
       - name: run-tier2-evals
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.TOOLKIT_TIER2_ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TOOLKIT_HOME: ${{ steps.toolkit.outputs.home }}
           CASE: ${{ inputs.case }}
         run: |
