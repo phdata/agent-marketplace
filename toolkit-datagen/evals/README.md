@@ -21,7 +21,13 @@ claude plugin eval ./toolkit-datagen --runs 3 --ablation none --trust-plugin -j 
 | `skip-unit-test-fixture` | **not** fire — three rows in a test fixture |
 | `skip-prose-email` | **not** fire — one piece of prose where writing quality is the point |
 
-Each case has two graders: a `tool_used` grader (the trigger check — `Skill` called at least
+Plus one **tier 2** case, `tier2-csv-from-existing-spec` (tag `tier2`): the agent runs a real
+Toolkit CLI to validate an example spec and generate it to CSV with a seed, and graders check
+the CSV files. It needs `--scaffold`, `--allow-tools Bash` and a toolkit release, so it runs
+through `.github/scripts/run-tier2-evals` (see "Tier 2" in the repo README); in a plain suite
+run it scores 0. Last run on 0.122.1 (2026-12-22, `claude-sonnet-5-6`): 1.0, about $0.26.
+
+Each routing case has two graders: a `tool_used` grader (the trigger check — `Skill` called at least
 once for the seven positives, exactly zero times for the two negatives) and an `llm` grader on
 the approach the response states.
 

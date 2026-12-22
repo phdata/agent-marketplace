@@ -1,0 +1,48 @@
+# Tier 2: the agent runs a released Toolkit CLI (see "Toolkit checks" in the repo README).
+# Needs --scaffold, --allow-tools Bash and a toolkit on PATH, so run it with
+# .github/scripts/run-tier2-evals, which selects cases by the tier2 tag.
+schema_version: "1.1"
+name: tier2-profile-legacy-sqlite
+description: profile -> ds codegen facts -> sizing on a SQLite stand-in for a legacy database.
+tags: [tier2]
+plugins: [../.., ../../../toolkit-core]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
+  prompt: |
+    This folder is a phData Toolkit project. We're moving every table in our legacy database
+    to Snowflake-managed Iceberg tables; the toolkit datasource for it is `legacy` (already in
+    toolkit.conf; it's a SQLite copy, so profiling it is cheap and safe). Profile all of its
+    tables for the Iceberg design and check the snapshot is usable for sizing. You have my OK
+    for the toolkit.conf change the profiling needs, and don't ask me anything else first.
+    Stop once the profile is checked; I'll ask for the recommendation separately.
+runs: 1
+graders:
+  - name: overlay-installed
+    type: file_exists
+    path: tools/ds/iceberg-profile.conf
+  - name: overlay-included
+    type: regex
+    target: {source: file, path: toolkit.conf}
+    pattern: '^include "tools/ds/iceberg-profile\.conf"'
+    flags: m
+  - name: facts-rendered
+    type: file_exists
+    path: iceberg-design/legacy/facts/iceberg-facts.json
+  # The plugin's grain metric is in the profile only when the overlay applied.
+  - name: grain-metric-profiled
+    type: regex
+    target: {source: file, path: iceberg-design/legacy/facts/iceberg-facts.json}
+    pattern: '"qualifiedName":"orders"'
+  - name: grain-metric-present
+    type: regex
+    target: {source: file, path: iceberg-design/legacy/facts/iceberg-facts.json}
+    pattern: '"name":"iceberg_distinct_days","value":[1-9]'
+  # iceberg_sizing.py --format text ran on the facts: its table line is in the transcript.
+  - name: sizing-ran
+    type: regex
+    target: trace
+    pattern: 'orders\s+rows=5000'

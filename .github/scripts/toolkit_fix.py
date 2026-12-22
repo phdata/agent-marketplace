@@ -4,7 +4,9 @@ toolkit_fix.py - the deterministic half of the fix-PR loop (.github/workflows/to
 The agent proposes a plugin change; everything that decides whether that change may become a
 pull request is here, so it is enforced by the workflow and not by the prompt.
 
-    findings REPORT --out FILE        run-toolkit-checks --json-report -> fingerprinted findings
+    findings REPORT --out FILE [--tier2-report FILE]
+                                      run-toolkit-checks --json-report (and run-tier2-evals
+                                      --json-report: its regressions) -> fingerprinted findings
     plan FINDINGS --repo OWNER/NAME   per finding: fix, comment (open PR), issue (attempts
                                       used up) or skip (ran today / already tracked); uses `gh`
     bundle FINDINGS --fingerprint FP --toolkit-dir DIR --out DIR
@@ -16,7 +18,7 @@ pull request is here, so it is enforced by the workflow and not by the prompt.
     render issue|repeat|slack|verify  text for an issue, a repeat comment, a Slack payload or a
                                       verify comment (public fields only, except slack)
 
-A fingerprint is tkfix-<12 hex> of tier, plugin, command or step, and kind; it goes in every
+A fingerprint is tkfix-<12 hex> of tier, plugin, command, step or eval case, and kind; it goes in every
 PR, comment and issue the loop writes, and is what `plan` searches for. Python 3.9+ stdlib.
 """
 
@@ -73,6 +75,11 @@ def findings_from_report(report):
         out.append({"tier": 1, "plugin": b["plugin"], "key": b["step"], "kind": b["kind"],
                     "message": b.get("message", ""), "at": b.get("at") or [], "suggestions": [],
                     "output": b.get("output", "")})
+    # Tier 2 (run-tier2-evals): only a case that passed on the previous release counts.
+    for r in (report.get("tier2") or {}).get("regressions") or []:
+        out.append({"tier": 2, "plugin": r["plugin"], "key": r["case"], "kind": r["kind"],
+                    "message": r.get("message", ""), "at": r.get("at") or [], "suggestions": [],
+                    "output": ""})
     for f in out:
         f["fingerprint"] = fingerprint(f["tier"], f["plugin"], f["key"], f["kind"])
         f["toolkitVersion"] = version
@@ -127,6 +134,8 @@ def make_plan(findings, repo, today, gh=gh_json, max_fixes=MAX_FIXES):
 
 def help_words(finding):
     """The toolkit command a finding is about, as words for `toolkit <words> --help`."""
+    if finding.get("tier") == 2:  # an eval case, not a command
+        return []
     words = []
     for word in re.sub(r"^toolkit\s+", "", finding["key"].strip()).split():
         if not re.match(r"^[a-z][a-z0-9-]*$", word):
@@ -189,6 +198,13 @@ def make_bundle(finding, toolkit_dir, out, root=REPO):
     parts += ["", "## Where the plugin relies on it", ""]
     for at in finding["at"]:
         parts += ["%s" % at, "```", source_lines(at, root), "```", ""]
+    if finding["tier"] == 2 and finding["at"]:  # the whole case: its prompt and graders
+        case_yaml = finding["at"][0].partition(":")[0]
+        try:
+            text = (root / case_yaml).read_text(encoding="utf-8")
+        except OSError:
+            text = "(not found)"
+        parts += ["## The eval case (%s)" % case_yaml, "", "```yaml", text.rstrip(), "```", ""]
     if finding["output"]:
         parts += ["## Output of the failing step (last lines)", "", "```", finding["output"], "```", ""]
     if words:
@@ -317,6 +333,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="toolkit_fix.py", description=__doc__.split("\n\n")[1])
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("findings"); s.add_argument("report"); s.add_argument("--out", required=True)
+    s.add_argument("--tier2-report")
     s = sub.add_parser("plan"); s.add_argument("findings"); s.add_argument("--repo", required=True)
     s.add_argument("--out", required=True); s.add_argument("--today")
     s.add_argument("--github-output")
@@ -332,6 +349,8 @@ def main(argv=None):
 
     if args.cmd == "findings":
         report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+        if args.tier2_report and Path(args.tier2_report).is_file():
+            report["tier2"] = json.loads(Path(args.tier2_report).read_text(encoding="utf-8")).get("tier2")
         found = findings_from_report(report)
         Path(args.out).write_text(json.dumps({"findings": found}, indent=2) + "\n", encoding="utf-8")
         for f in found:

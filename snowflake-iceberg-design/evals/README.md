@@ -18,7 +18,16 @@ Eight cases for `claude plugin eval`. They answer two questions:
 | `skip-native-table-clustering` | **not** fire: clustering a native Snowflake table |
 | `skip-iceberg-concept` | **not** fire: "what is hidden partitioning?" |
 
-Each case pairs a `tool_used` grader (the trigger check: `Skill` at least once, or exactly zero
+Plus one **tier 2** case, `tier2-profile-legacy-sqlite` (tag `tier2`): the agent runs a real
+Toolkit CLI on a SQLite build of the tier 1 fixture. It installs the grain overlay, runs
+`ds profile`, renders the facts with `ds codegen` and runs the sizing script. Graders check
+`tools/ds/iceberg-profile.conf`, the include in `toolkit.conf`, the `iceberg_distinct_days`
+metric in the facts JSON, and the sizing line in the transcript. It needs `--scaffold`,
+`--allow-tools Bash` and a toolkit release, so it runs through `.github/scripts/run-tier2-evals`
+(see "Tier 2" in the repo README); in a plain suite run it scores 0. Last run on 0.122.1
+(2026-12-22, `claude-sonnet-5-6`): 1.0, about $0.34.
+
+Each routing case pairs a `tool_used` grader (the trigger check: `Skill` at least once, or exactly zero
 times for the two negatives) with an `llm` grader on what the response recommends. The decision
 cases paste real `iceberg_sizing.py` output into the prompt, rendered from a SQLite profile run
 through the toolkit. The large-table one is scaled to 12 billion rows. So they test the rubric's

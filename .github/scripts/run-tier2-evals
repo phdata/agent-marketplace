@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""
+run-tier2-evals - tier 2: the plugins' eval cases tagged `tier2`, in which the agent runs a real
+Toolkit CLI release, run with `claude plugin eval` and compared with the last release they ran on.
+
+    run-tier2-evals <toolkit-dir> [--plugin P]... [--case GLOB] [--model M] [--runs N]
+                    [--max-cost-usd X] [--json-report F] [--summary F]
+                    [--history F] [--history-out F] [--work-dir D]
+
+<toolkit-dir> holds bin/toolkit (a release unpacked, as .github/actions/setup-toolkit leaves it).
+Bash, Write and Edit are granted (writes stay in the run's workspace). The release directory and
+its bin/ both go first on PATH: the eval's sandbox lets the agent's shell read a PATH directory,
+and the launcher in bin/ loads the jars in the release's lib/.
+
+The toolkit's auth token reaches the run through the case scaffolds (.github/tier2/
+scaffold-lib.sh), which copy it from the operator's ~/.toolkit/toolkit.conf; Claude credentials
+come from the environment (ANTHROPIC_API_KEY) or the CLI's own login.
+
+--history is a JSON record of earlier runs ({"versions": {X.Y.Z: {"cases": {...}}}}). A case
+that passed on the newest earlier release in it and fails now is a regression: that is what the
+fix loop acts on. --history-out writes the record with this run added.
+
+Exit 0: no regression. 1: at least one regression. 2: could not run (no toolkit, no saved
+toolkit token, no tier 2 case, or the eval run stopped part way, e.g. cost ceiling or auth).
+A failing case with no earlier pass is reported but is not a regression. Python 3.9+ stdlib.
+"""
+
+import argparse
+import datetime
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TAG = "tier2"
+TAGS_LINE = re.compile(r"^tags:\s*\[([^\]]*)\]", re.M)
+
+
+def tier2_cases(root=REPO, plugins=None):
+    """{plugin: [case name, ...]} for every evals/<case>/case.yaml tagged tier2."""
+    found = {}
+    for case_yaml in sorted(root.glob("*/evals/*/case.yaml")):
+        plugin = case_yaml.parents[2].name
+        if plugins and plugin not in plugins:
+            continue
+        m = TAGS_LINE.search(case_yaml.read_text(encoding="utf-8"))
+        if m and TAG in [t.strip().strip("'\"") for t in m.group(1).split(",")]:
+            found.setdefault(plugin, []).append(case_yaml.parent.name)
+    return found
+
+
+def version_key(v):
+    return tuple(int(p) for p in v.split(".")) if re.match(r"^\d+(\.\d+)*$", v or "") else ()
+
+
+def toolkit_version(toolkit_dir, env):
+    try:
+        out = subprocess.run([str(Path(toolkit_dir) / "bin" / "toolkit"), "--version"], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = out.stdout.decode("utf-8", "replace").strip().splitlines()
+    return lines[-1].strip() if out.returncode == 0 and lines else None
+
+
+def saved_token(home=None):
+    """True when the operator's global toolkit config has an authToken line (the scaffolds copy it)."""
+    conf = Path(home or os.path.expanduser("~")) / ".toolkit" / "toolkit.conf"
+    try:
+        return bool(re.search(r"^\s*authToken\s*=", conf.read_text(encoding="utf-8"), re.M))
+    except OSError:
+        return False
+
+
+def eval_argv(plugin, out_json, out_dir, args, max_cost):
+    argv = ["claude", "plugin", "eval", str(REPO), "--eval-dir", plugin + "/evals", "--tag", TAG,
+            "--scaffold", "--allow-tools", "Bash", "Write", "Edit", "--trust-plugin", "--no-publish",
+            "--ablation", "none", "--threshold", str(args.threshold), "--json", str(out_json),
+            "--output-dir", str(out_dir)]
+    if args.case:
+        argv += ["--case", args.case]
+    if args.model:
+        argv += ["--model", args.model]
+    if args.runs:
+        argv += ["--runs", str(args.runs)]
+    if max_cost is not None:
+        argv += ["--max-cost-usd", "%.2f" % max_cost]
+    return argv
+
+
+def case_results(plugin, result, threshold):
+    """One row per case from a `claude plugin eval --json` document."""
+    rows = []
+    for case in result.get("cases") or []:
+        score = (case.get("aggregates") or {}).get("score")
+        errors = [r.get("error") for r in (case.get("arms") or {}).get("with") or [] if r.get("error")]
+        failed = []
+        for r in (case.get("arms") or {}).get("with") or []:
+            for g in r.get("graders") or []:
+                if g.get("scored", True) and not g.get("passed") and g.get("name") not in failed:
+                    failed.append(g.get("name"))
+        rows.append({"plugin": plugin, "case": case.get("name"), "score": score,
+                     "passed": score is not None and score >= threshold,
+                     "failedGraders": failed, "errors": errors[:3],
+                     "at": ["%s/evals/%s/case.yaml:1" % (plugin, case.get("name"))]})
+    return rows
+
+
+def previous_release(history, version):
+    """The newest release in the history other than this one (older ones first by version)."""
+    others = [v for v in (history.get("versions") or {}) if v != version]
+    older = [v for v in others if version_key(v) and version_key(v) < version_key(version)]
+    pool = older or others
+    return max(pool, key=lambda v: (version_key(v), v)) if pool else None
+
+
+def regressions(cases, history, version):
+    prev = previous_release(history, version)
+    if not prev:
+        return None, []
+    before = history["versions"][prev].get("cases") or {}
+    out = []
+    for c in cases:
+        key = "%s/%s" % (c["plugin"], c["case"])
+        if not c["passed"] and (before.get(key) or {}).get("passed"):
+            why = ", ".join(c["failedGraders"]) or "; ".join(c["errors"]) or "score %s" % c["score"]
+            out.append({"plugin": c["plugin"], "case": c["case"], "kind": "case-regressed",
+                        "previousVersion": prev, "score": c["score"], "at": c["at"],
+                        "message": "tier 2 case %s passed on %s and fails on %s (%s)"
+                                   % (c["case"], prev, version, why)})
+    return prev, out
+
+
+def record(history, version, cases, model):
+    history = json.loads(json.dumps(history or {}))
+    history.setdefault("historyVersion", 1)
+    entry = history.setdefault("versions", {}).setdefault(version, {"cases": {}})
+    entry["at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    entry["model"] = model
+    for c in cases:
+        entry["cases"]["%s/%s" % (c["plugin"], c["case"])] = {"passed": c["passed"], "score": c["score"]}
+    return history
+
+
+def summary_md(report):
+    t2 = report["tier2"]
+    lines = ["## Toolkit tier 2 (%s)" % (report["toolkit"].get("version") or "?"), "",
+             "Status: **%s**. %s" % (t2["status"], t2.get("note", "")), ""]
+    if t2.get("cases"):
+        lines += ["| Plugin | Case | Score | Passed |", "|---|---|---|---|"]
+        lines += ["| %s | %s | %s | %s |" % (c["plugin"], c["case"], c["score"], "yes" if c["passed"] else "**no**")
+                  for c in t2["cases"]]
+    for r in t2.get("regressions") or []:
+        lines += ["", "- Regression: " + r["message"]]
+    lines += ["", "Cost: $%.2f" % (t2.get("costUsd") or 0)]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("toolkit_dir")
+    p.add_argument("--plugin", action="append")
+    p.add_argument("--case")
+    p.add_argument("--model")
+    p.add_argument("--runs", type=int)
+    p.add_argument("--threshold", type=float, default=1.0)
+    p.add_argument("--max-cost-usd", type=float)
+    p.add_argument("--json-report")
+    p.add_argument("--summary")
+    p.add_argument("--history")
+    p.add_argument("--history-out")
+    p.add_argument("--work-dir", default=str(REPO / ".tier2-work"))
+    args = p.parse_args(argv)
+
+    toolkit_dir = Path(args.toolkit_dir).resolve()
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([str(toolkit_dir), str(toolkit_dir / "bin"), env.get("PATH", "")])
+    history = {}
+    if args.history and Path(args.history).is_file():
+        history = json.loads(Path(args.history).read_text(encoding="utf-8"))
+    report = {"reportVersion": 1, "toolkit": {"dir": str(toolkit_dir), "version": None},
+              "tier2": {"status": "error", "note": "", "model": args.model, "costUsd": 0.0,
+                        "cases": [], "regressions": [], "previousVersion": None}}
+    t2 = report["tier2"]
+
+    def finish(code):
+        if args.json_report:
+            Path(args.json_report).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        if args.summary:
+            with open(args.summary, "a", encoding="utf-8") as fh:
+                fh.write(summary_md(report))
+        print("tier2: %s %s" % (t2["status"], t2["note"]))
+        return code
+
+    version = toolkit_version(toolkit_dir, env)
+    report["toolkit"]["version"] = version
+    selected = tier2_cases(plugins=args.plugin)
+    if args.case:
+        selected = {pl: [c for c in cs if fnmatch.fnmatch(c, args.case)] for pl, cs in selected.items()}
+        selected = {pl: cs for pl, cs in selected.items() if cs}
+    if not version:
+        t2["note"] = "no runnable toolkit at %s/bin/toolkit" % toolkit_dir
+        return finish(2)
+    if not selected:
+        t2["status"], t2["note"] = "skipped", "no eval case tagged %s matches" % TAG
+        return finish(2)
+    if not saved_token():
+        t2["status"] = "skipped"
+        t2["note"] = "no authToken in ~/.toolkit/toolkit.conf, which the tier 2 scaffolds copy"
+        return finish(2)
+
+    work = Path(args.work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+    partial = []
+    for plugin in sorted(selected):
+        budget = None if args.max_cost_usd is None else args.max_cost_usd - t2["costUsd"]
+        if budget is not None and budget <= 0:
+            partial.append("%s: cost ceiling reached before it ran" % plugin)
+            continue
+        out_json = work / ("%s.json" % plugin)
+        if out_json.exists():
+            out_json.unlink()
+        argv = eval_argv(plugin, out_json, work / plugin, args, budget)
+        print("$ " + " ".join(argv), flush=True)
+        rc = subprocess.run(argv, cwd=str(REPO), env=env, stdin=subprocess.DEVNULL).returncode
+        if not out_json.is_file():
+            partial.append("%s: claude plugin eval exited %s without a result" % (plugin, rc))
+            continue
+        result = json.loads(out_json.read_text(encoding="utf-8"))
+        t2["costUsd"] = round(t2["costUsd"] + (result.get("costUsd") or 0), 4)
+        if result.get("partial"):
+            partial.append("%s: partial run (%s)" % (plugin, result.get("partialReason")))
+        t2["cases"].extend(case_results(plugin, result, args.threshold))
+
+    t2["previousVersion"], t2["regressions"] = regressions(t2["cases"], history, version)
+    failing = [c for c in t2["cases"] if not c["passed"]]
+    if args.history_out and not partial:
+        Path(args.history_out).write_text(json.dumps(record(history, version, t2["cases"], args.model),
+                                                     indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if partial:
+        t2["status"], t2["note"] = "error", "; ".join(partial)
+        return finish(2)
+    t2["status"] = "regressed" if t2["regressions"] else ("failing" if failing else "ok")
+    t2["note"] = "%d case(s), %d failing, %d regressed since %s" % (
+        len(t2["cases"]), len(failing), len(t2["regressions"]), t2["previousVersion"] or "(no earlier run)")
+    return finish(1 if t2["regressions"] else 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
